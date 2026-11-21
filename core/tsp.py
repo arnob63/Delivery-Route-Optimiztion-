@@ -1,0 +1,165 @@
+"""
+core/tsp.py
+-----------
+TSP Problem Foundation — City Generation and Problem Setup
+
+WHAT IS THE TSP?
+  The Traveling Salesman Problem asks:
+    "Given a list of cities, what is the SHORTEST possible route that
+     visits every city exactly once and returns to the starting city?"
+
+  This file doesn't SOLVE the problem — it SETS IT UP.
+  It creates the cities and builds the distance matrix that the
+  three solver algorithms (Hill Climbing, SA, GA) all depend on.
+
+WHY A SEPARATE FILE FOR THIS?
+  All three algorithms need the same starting information: a list of
+  cities and their distances. Keeping city generation here means we
+  can change how cities are created (random, from a file, real GPS
+  coordinates) without touching the algorithm files.
+"""
+
+import random
+from utils.metrics import build_distance_matrix
+
+
+def generate_random_cities(num_cities, grid_size=100, seed=None):
+    """
+    Create a list of cities at random positions on a 2D grid.
+
+    Think of it like placing dots randomly on a 100x100 piece of graph paper.
+    Each dot is a city with an (x, y) position.
+
+    Parameters:
+        num_cities (int):  how many cities to generate
+        grid_size  (int):  the map goes from 0 to grid_size in both x and y.
+                           Default is 100, so cities land between (0,0) and (100,100).
+        seed       (int or None): random seed for REPRODUCIBILITY.
+                           If seed=42, you always get the same cities.
+                           If seed=None, cities are different every run.
+                           IMPORTANT: Use a fixed seed during demos so your
+                           results look the same each time!
+
+    Returns:
+        list: a list of (x, y) tuples, e.g. [(23.1, 55.7), (10.4, 88.2), ...]
+
+    Example:
+        cities = generate_random_cities(5, seed=42)
+        # → [(63.9, 2.6), (24.9, 92.3), (22.3, 36.4), (73.4, 59.6), (59.6, 29.1)]
+    """
+    if seed is not None:
+        random.seed(seed)   # fix the random number generator so results are repeatable
+
+    cities = []
+    for _ in range(num_cities):
+        x = random.uniform(0, grid_size)   # random float between 0 and grid_size
+        y = random.uniform(0, grid_size)
+        cities.append((x, y))
+
+    return cities
+
+
+def create_tsp_problem(num_cities, grid_size=100, seed=None):
+    """
+    The main setup function. Call this once before running any algorithm.
+
+    It generates the cities AND builds the distance matrix, returning
+    everything the algorithms need in one convenient dictionary.
+
+    Parameters:
+        num_cities (int):  number of cities
+        grid_size  (int):  map size (default 100)
+        seed       (int or None): random seed
+
+    Returns:
+        dict with keys:
+            "cities"       → list of (x, y) tuples
+            "dist_matrix"  → 2D list of distances between every city pair
+            "num_cities"   → integer, same as the input (convenient to pass around)
+
+    Example:
+        problem = create_tsp_problem(5, seed=42)
+        problem["num_cities"]       # → 5
+        problem["cities"][0]        # → (63.9, 2.6)   ← first city's position
+        problem["dist_matrix"][0][1]# → distance from city 0 to city 1
+    """
+    cities = generate_random_cities(num_cities, grid_size, seed)
+    dist_matrix = build_distance_matrix(cities)
+
+    return {
+        "cities":      cities,
+        "dist_matrix": dist_matrix,
+        "num_cities":  num_cities
+    }
+
+
+def generate_initial_route(num_cities):
+    """
+    Create a random starting route that visits every city exactly once.
+
+    A route is just a shuffled list of city indices.
+    For 5 cities: [0, 1, 2, 3, 4] shuffled might become [3, 0, 2, 4, 1]
+    This means: visit city3 → city0 → city2 → city4 → city1 → back to city3.
+
+    WHY DO WE NEED THIS?
+      Hill Climbing and Simulated Annealing both start from a random route
+      and try to improve it. This function creates that starting point.
+      Genetic Algorithm creates MANY random routes (a population) by
+      calling this function multiple times.
+
+    Parameters:
+        num_cities (int): total number of cities
+
+    Returns:
+        list: a shuffled list of indices from 0 to num_cities-1
+
+    Example:
+        route = generate_initial_route(5)
+        # might return → [3, 0, 2, 4, 1]
+    """
+    route = list(range(num_cities))   # [0, 1, 2, 3, 4]
+    random.shuffle(route)             # shuffle in place → [3, 0, 2, 4, 1]
+    return route
+
+
+def swap_two_cities(route):
+    """
+    Create a NEIGHBOUR route by swapping two randomly chosen cities.
+
+    This is the core "move" operation used by Hill Climbing and
+    Simulated Annealing. Given a route, it picks two positions at
+    random and swaps the cities at those positions.
+
+    WHY NOT MODIFY THE ORIGINAL?
+      We return a NEW route. We don't change the original. This way,
+      if the new route is worse, we simply throw it away and keep the
+      original. This is the standard "copy-then-modify" pattern.
+
+    Parameters:
+        route (list): the current route (list of city indices)
+
+    Returns:
+        list: a new route with two cities swapped
+
+    Example:
+        original = [3, 0, 2, 4, 1]
+        new_route = swap_two_cities(original)
+        # positions 1 and 3 chosen → [3, 4, 2, 0, 1]
+        # original is unchanged    → [3, 0, 2, 4, 1]
+    """
+    # Make a copy so we don't modify the original
+    new_route = route[:]
+
+    # Pick two DIFFERENT random positions in the route
+    n = len(route)
+    i = random.randint(0, n - 1)
+    j = random.randint(0, n - 1)
+
+    # Keep picking j until it's different from i
+    while j == i:
+        j = random.randint(0, n - 1)
+
+    # Swap the cities at positions i and j
+    new_route[i], new_route[j] = new_route[j], new_route[i]
+
+    return new_route
