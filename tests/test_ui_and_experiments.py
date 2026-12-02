@@ -1,0 +1,79 @@
+"""
+tests/test_ui_and_experiments.py
+--------------------------------
+Unit tests for ui/map_view.py and ui/charts.py
+
+HOW TO RUN:
+    cd "C:/Delivery Route Optimizer"
+    python -m pytest tests/test_ui_and_experiments.py -v
+"""
+
+import sys
+import os
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+import folium
+import matplotlib
+matplotlib.use("Agg")   # non-interactive backend for testing without a window
+import matplotlib.pyplot as plt
+from matplotlib.figure import Figure
+
+from core.tsp import create_tsp_problem
+from core.optimizer import compare_all_algorithms, get_comparison_summary
+from ui.map_view import grid_to_latlon, build_route_map
+from ui.charts import plot_route_2d, plot_convergence, plot_comparison_bar
+
+
+class TestMapView:
+
+    def test_grid_to_latlon_preserves_count(self):
+        cities = [(0, 0), (50, 50), (100, 100)]
+        coords = grid_to_latlon(cities)
+        assert len(coords) == 3
+        for lat, lon in coords:
+            assert isinstance(lat, float)
+            assert isinstance(lon, float)
+
+    def test_build_route_map_returns_folium_map(self):
+        problem = create_tsp_problem(6, seed=42)
+        route = [0, 1, 2, 3, 4, 5]
+        route_map = build_route_map(problem["cities"], route, algorithm_name="Hill Climbing")
+        assert isinstance(route_map, folium.Map)
+
+
+class TestCharts:
+
+    def test_plot_route_2d_returns_figure(self):
+        problem = create_tsp_problem(6, seed=42)
+        fig = plot_route_2d(problem["cities"], [0, 1, 2, 3, 4, 5], title="Test Route")
+        assert isinstance(fig, Figure)
+        plt.close(fig)
+
+    def test_plot_convergence_returns_figure(self):
+        fig = plot_convergence({
+            "Hill Climbing": [100.0, 90.0, 85.0],
+            "Simulated Annealing": [105.0, 88.0, 80.0],
+        })
+        assert isinstance(fig, Figure)
+        plt.close(fig)
+
+    def test_plot_comparison_bar_returns_figure(self):
+        problem = create_tsp_problem(8, seed=42)
+        results = compare_all_algorithms(
+            problem,
+            params_by_algo={
+                "Hill Climbing": {"max_iterations": 200},
+                "Simulated Annealing": {"initial_temperature": 200.0, "cooling_rate": 0.98},
+                "Genetic Algorithm": {"population_size": 15, "generations": 20},
+            },
+            seed=42,
+        )
+        summary = get_comparison_summary(results)
+        fig = plot_comparison_bar(summary)
+        assert isinstance(fig, Figure)
+        plt.close(fig)
+
+
+if __name__ == "__main__":
+    import pytest
+    pytest.main([__file__, "-v"])
