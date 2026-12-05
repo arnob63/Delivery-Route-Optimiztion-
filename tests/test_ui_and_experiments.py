@@ -20,19 +20,23 @@ from matplotlib.figure import Figure
 
 from core.tsp import create_tsp_problem
 from core.optimizer import compare_all_algorithms, get_comparison_summary
-from ui.map_view import grid_to_latlon, build_route_map
+from ui.map_view import grid_to_latlon, build_route_map, SYLHET_AREAS
 from ui.charts import plot_route_2d, plot_convergence, plot_comparison_bar
 
 
 class TestMapView:
 
-    def test_grid_to_latlon_preserves_count(self):
+    def test_grid_to_latlon_preserves_count_and_centers_on_sylhet(self):
         cities = [(0, 0), (50, 50), (100, 100)]
         coords = grid_to_latlon(cities)
         assert len(coords) == 3
         for lat, lon in coords:
             assert isinstance(lat, float)
             assert isinstance(lon, float)
+        # Center point (50, 50) must map to Sylhet center (24.8949, 91.8687)
+        assert coords[1][0] == 24.8949
+        assert coords[1][1] == 91.8687
+        assert len(SYLHET_AREAS) == 30
 
     def test_build_route_map_returns_folium_map(self):
         problem = create_tsp_problem(6, seed=42)

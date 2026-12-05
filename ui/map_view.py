@@ -12,16 +12,26 @@ WHAT THIS MODULE DOES:
 
 import folium
 
+# 30 real delivery areas/landmarks in Sylhet City
+SYLHET_AREAS = [
+    "Zindabazar", "Amberkhana", "Chowhatta", "Bondor Bazar", "Rikabibazar",
+    "Subhanighat", "Shahjalal Upashahar", "Tilagarh", "Shibganj", "Mirabazar",
+    "Kumarpara", "Nayasharak", "Dargah Gate", "Modina Market", "Akhalia",
+    "SUST Gate", "Pathantula", "Bagbari", "Lamabazar", "Taltola",
+    "Kazirbazar", "Sheikhghat", "Mejortila", "Kadamtali", "Humayun Rashid Chattar",
+    "South Surma", "Mendibag", "Naiorpul", "Darshan Deuri", "Kazitula",
+]
 
-def grid_to_latlon(cities, center_lat=23.8103, center_lon=90.4125, grid_size=100.0, span=0.08):
+
+def grid_to_latlon(cities, center_lat=24.8949, center_lon=91.8687, grid_size=100.0, span=0.05):
     """
     Convert 2D (x, y) grid coordinates into (latitude, longitude) pairs
-    centered around a real-world location (default: Dhaka).
+    centered around Sylhet City (24.8949° N, 91.8687° E).
 
     Parameters:
         cities (list):       list of (x, y) tuples in [0, grid_size]
-        center_lat (float):  center latitude
-        center_lon (float):  center longitude
+        center_lat (float):  center latitude (default: Sylhet City)
+        center_lon (float):  center longitude (default: Sylhet City)
         grid_size (float):   width/height of the original grid
         span (float):        total lat/lon span in degrees
 
@@ -75,10 +85,11 @@ def build_route_map(cities, route, algorithm_name="Optimized Route"):
         lat, lon = latlon_cities[city_idx]
         is_depot = stop_order == 0
         color = "green" if is_depot else "blue"
+        area_name = SYLHET_AREAS[city_idx] if city_idx < len(SYLHET_AREAS) else f"Stop {city_idx}"
         label = (
-            f"Depot / Start (City {city_idx}) — {algorithm_name}"
+            f"Depot / Start: {area_name} (ID {city_idx}) — {algorithm_name}"
             if is_depot
-            else f"Stop #{stop_order} (City {city_idx})"
+            else f"Stop #{stop_order}: {area_name} (ID {city_idx})"
         )
 
         folium.Marker(

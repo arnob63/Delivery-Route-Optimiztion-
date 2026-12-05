@@ -19,20 +19,30 @@ from core.optimizer import (
     get_comparison_summary,
 )
 from ui.sidebar import render_sidebar
-from ui.map_view import build_route_map
+from ui.map_view import build_route_map, SYLHET_AREAS
 from ui.charts import plot_route_2d, plot_convergence, plot_comparison_bar
+
+
+def format_route_names(route):
+    """Return a readable string of Sylhet area names for a route."""
+    closed_route = route + [route[0]]
+    names = [
+        SYLHET_AREAS[i] if i < len(SYLHET_AREAS) else f"Stop {i}"
+        for i in closed_route
+    ]
+    return " → ".join(names)
 
 
 def main():
     st.set_page_config(
-        page_title="Delivery Route Optimizer",
+        page_title="Delivery Route Optimizer — Sylhet City",
         page_icon="🚚",
         layout="wide",
     )
 
-    st.title("Delivery Route Optimizer (TSP)")
+    st.title("Delivery Route Optimizer — Sylhet City (TSP)")
     st.caption(
-        "Solving the Traveling Salesman Problem using **Hill Climbing**, "
+        "Optimizing delivery routes across **Sylhet City** using **Hill Climbing**, "
         "**Simulated Annealing**, and **Genetic Algorithm**."
     )
 
@@ -63,10 +73,10 @@ def main():
         col2.metric("Best Distance", f"{result['best_distance']:.2f}")
         col3.metric("Runtime", f"{result['elapsed_time']:.4f} s")
 
-        st.write("**Best Route Order:**", " → ".join(map(str, result["best_route"])) + f" → {result['best_route'][0]}")
+        st.write("**Best Route Order (Sylhet):**", format_route_names(result["best_route"]))
 
         # Interactive Folium Map
-        st.subheader("Interactive Delivery Map")
+        st.subheader("Interactive Delivery Map — Sylhet City")
         route_map = build_route_map(
             problem["cities"],
             result["best_route"],
@@ -143,7 +153,7 @@ def main():
                 st.write(
                     f"**Distance:** {data['best_distance']:.2f} | "
                     f"**Runtime:** {data['elapsed_time']:.4f} s | "
-                    f"**Order:** {' → '.join(map(str, data['best_route']))} → {data['best_route'][0]}"
+                    f"**Order (Sylhet):** {format_route_names(data['best_route'])}"
                 )
                 map_col, plot_col = st.columns([3, 2])
                 with map_col:
