@@ -162,16 +162,16 @@ def plot_comparison_bar(summary):
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4))
 
     bars1 = ax1.bar(names, distances, color=colors)
-    ax1.set_title("Total Distance in km (Lower = Shorter)")
-    ax1.set_ylabel("Distance (km)")
+    ax1.set_title("Truck Route Length (km, Lower = Shorter)")
+    ax1.set_ylabel("Truck route length (km)")
     ax1.tick_params(axis="x", rotation=12)
     for bar, val in zip(bars1, distances):
         ax1.text(bar.get_x() + bar.get_width() / 2, val, f"{val:.2f}",
                  ha="center", va="bottom", fontsize=9)
 
     bars2 = ax2.bar(names, times, color=colors)
-    ax2.set_title("Time Taken in Seconds (Lower = Faster)")
-    ax2.set_ylabel("Time (s)")
+    ax2.set_title("Computer Thinking Time (s, Lower = Faster)")
+    ax2.set_ylabel("Thinking time (s)")
     ax2.tick_params(axis="x", rotation=12)
     for bar, val in zip(bars2, times):
         ax2.text(bar.get_x() + bar.get_width() / 2, val, f"{val:.4f}s",

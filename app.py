@@ -58,8 +58,8 @@ def render_algorithm_card(name, data, problem, num_customers):
     plt.close(fig)
 
     with st.container(border=True):
-        st.markdown(f"**Total distance:** `{data['best_distance']:.2f} km`")
-        st.markdown(f"**Time:** `{data['elapsed_time']:.4f} s`")
+        st.markdown(f"**Truck route length:** `{data['best_distance']:.2f} km`")
+        st.markdown(f"**Computer thinking time:** `{data['elapsed_time']:.4f} s`")
         st.markdown(f"**Route:** {format_route_text(rotated_route, problem['names'])}")
 
     if is_valid:
@@ -152,14 +152,18 @@ def main():
                 badges.append("⚡ Fastest")
             table_rows.append({
                 "Algorithm": row["algorithm"],
-                "Distance (km)": round(row["best_distance"], 2),
-                "Time (s)": round(row["elapsed_time"], 4),
+                "Truck route length (km)": round(row["best_distance"], 2),
+                "Computer thinking time (s)": round(row["elapsed_time"], 4),
                 "Badges": " | ".join(badges) if badges else "—",
             })
         st.dataframe(table_rows, width="stretch", hide_index=True)
+        st.caption(
+            "Thinking time = how long the algorithm took to find the route. "
+            "It is not the delivery time."
+        )
 
         # One comparison bar chart
-        st.subheader("Distance & Time Comparison")
+        st.subheader("Route Length & Thinking Time Comparison")
         fig_bar = plot_comparison_bar(summary)
         st.pyplot(fig_bar)
         plt.close(fig_bar)
