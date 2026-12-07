@@ -21,7 +21,7 @@ from matplotlib.figure import Figure
 from core.tsp import create_tsp_problem
 from core.optimizer import compare_all_algorithms, get_comparison_summary
 from ui.map_view import grid_to_latlon, build_route_map, SYLHET_AREAS
-from ui.charts import plot_route_2d, plot_convergence, plot_comparison_bar
+from ui.charts import plot_synthetic_route, plot_route_2d, plot_convergence, plot_comparison_bar
 
 
 class TestMapView:
@@ -46,6 +46,13 @@ class TestMapView:
 
 
 class TestCharts:
+
+    def test_plot_synthetic_route_returns_figure(self):
+        cities = [(5.0, 5.0), (2.0, 3.0), (8.0, 7.0), (6.0, 1.0)]
+        names = ["Warehouse", "C1", "C2", "C3"]
+        fig = plot_synthetic_route(cities, names, [0, 1, 2, 3], algorithm_name="Genetic Algorithm")
+        assert isinstance(fig, Figure)
+        plt.close(fig)
 
     def test_plot_route_2d_returns_figure(self):
         problem = create_tsp_problem(6, seed=42)

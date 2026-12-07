@@ -26,6 +26,7 @@ import pytest
 
 from utils.metrics import (
     euclidean_distance,
+    haversine_distance_km,
     build_distance_matrix,
     calculate_route_distance,
     record_history,
@@ -33,6 +34,9 @@ from utils.metrics import (
 from core.tsp import (
     generate_random_cities,
     create_tsp_problem,
+    load_csv_problem,
+    rotate_route_to_warehouse,
+    verify_route,
     generate_initial_route,
     swap_two_cities,
 )
@@ -273,6 +277,43 @@ class TestSwapTwoCities:
             assert diff_count == 2, f"Expected 2 differences, got {diff_count}"
             differences_found = True
         assert differences_found
+
+
+class TestHaversineAndCSVLoader:
+
+    def test_haversine_known_pair(self):
+        """1 degree of latitude on a sphere of radius 6371 km is ~111.19 km."""
+        dist = haversine_distance_km((0.0, 0.0), (1.0, 0.0))
+        assert dist == pytest.approx(111.1949, rel=1e-3)
+        assert haversine_distance_km((24.8949, 91.8687), (24.8949, 91.8687)) == 0.0
+
+    def test_load_csv_problem_11_rows(self):
+        """data/locations.csv must load 11 rows (Warehouse + C1..C10) on a 10 km x 10 km grid."""
+        csv_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "data", "locations.csv")
+        )
+        problem = load_csv_problem(csv_path)
+        assert problem["num_cities"] == 11
+        assert problem["names"][0] == "Warehouse"
+        assert problem["names"][1:] == [f"C{i}" for i in range(1, 11)]
+        assert problem["types"][0] == "warehouse"
+        assert problem["unit"] == "km"
+        assert problem["is_synthetic"] is True
+        assert len(problem["dist_matrix"]) == 11
+        for x_km, y_km in problem["cities"]:
+            assert 0.0 <= x_km <= 10.0
+            assert 0.0 <= y_km <= 10.0
+
+    def test_load_csv_subset_and_rotate_verify(self):
+        """Slicing 5 customers returns 6 rows, and rotation preserves a valid Warehouse tour."""
+        csv_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "data", "locations.csv")
+        )
+        problem = load_csv_problem(csv_path, num_customers=5)
+        assert problem["num_cities"] == 6
+        rotated = rotate_route_to_warehouse([3, 1, 0, 4, 2, 5], warehouse_index=0)
+        assert rotated == [0, 4, 2, 5, 3, 1]
+        assert verify_route(rotated, num_cities=6, warehouse_index=0) is True
 
 
 # ─────────────────────────────────────────────────────────────

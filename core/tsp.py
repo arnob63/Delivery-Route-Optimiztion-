@@ -19,8 +19,9 @@ WHY A SEPARATE FILE FOR THIS?
   coordinates) without touching the algorithm files.
 """
 
+import csv
 import random
-from utils.metrics import build_distance_matrix
+from utils.metrics import build_distance_matrix, haversine_distance_km
 
 
 def generate_random_cities(num_cities, grid_size=100, seed=None):
@@ -91,6 +92,86 @@ def create_tsp_problem(num_cities, grid_size=100, seed=None):
         "dist_matrix": dist_matrix,
         "num_cities":  num_cities
     }
+
+
+def load_csv_problem(filepath="data/locations.csv", num_customers=None):
+    """
+    Load synthetic sample delivery locations from a CSV file (10 km x 10 km grid)
+    and build a TSP problem using straight-line Euclidean distance in km.
+
+    The warehouse row is always placed at index 0 so it serves as the
+    start and end point of the round-trip tour.
+
+    Parameters:
+        filepath (str):      path to CSV with columns:
+                             location_id, name, type, x_km, y_km
+        num_customers (int): optional number of customers to include (e.g. 3 to 10).
+                             If None, includes all customers in the file.
+
+    Returns:
+        dict with keys:
+            "cities"          -> list of (x_km, y_km) tuples
+            "names"           -> list of location names ("Warehouse", "C1", ...)
+            "types"           -> list of location types ("warehouse" / "customer")
+            "dist_matrix"     -> 2D list of straight-line distances in km
+            "num_cities"      -> integer count of locations (1 + customers)
+            "warehouse_index" -> 0
+            "unit"            -> "km"
+            "is_synthetic"    -> True
+    """
+    rows = []
+    with open(filepath, "r", newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            rows.append(row)
+
+    # Ensure warehouse is first (index 0) so it is the start and end
+    warehouses = [r for r in rows if r["type"].strip().lower() == "warehouse"]
+    customers = [r for r in rows if r["type"].strip().lower() != "warehouse"]
+
+    if num_customers is not None:
+        customers = customers[:num_customers]
+
+    ordered_rows = warehouses + customers
+
+    cities = [(float(r["x_km"]), float(r["y_km"])) for r in ordered_rows]
+    names = [r["name"].strip() for r in ordered_rows]
+    types = [r["type"].strip().lower() for r in ordered_rows]
+    dist_matrix = build_distance_matrix(cities)
+
+    return {
+        "cities":          cities,
+        "names":           names,
+        "types":           types,
+        "dist_matrix":     dist_matrix,
+        "num_cities":      len(cities),
+        "warehouse_index": 0,
+        "unit":            "km",
+        "is_synthetic":    True,
+    }
+
+
+def rotate_route_to_warehouse(route, warehouse_index=0):
+    """
+    Rotate a closed TSP route list so the warehouse is always first.
+    Does not change the circular order or total trip distance.
+    """
+    if warehouse_index not in route:
+        return route[:]
+    pos = route.index(warehouse_index)
+    return route[pos:] + route[:pos]
+
+
+def verify_route(route, num_cities, warehouse_index=0):
+    """
+    Check that a route visits every location exactly once and starts at Warehouse.
+    Returns True if valid, False otherwise.
+    """
+    return (
+        len(route) == num_cities
+        and sorted(route) == list(range(num_cities))
+        and route[0] == warehouse_index
+    )
 
 
 def generate_initial_route(num_cities):

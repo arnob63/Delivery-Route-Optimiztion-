@@ -1,0 +1,12 @@
+location_id,name,type,x_km,y_km
+0,Warehouse,warehouse,5.0,5.0
+1,C1,customer,6.23,0.82
+2,C2,customer,3.02,2.56
+3,C3,customer,7.08,6.55
+4,C4,customer,8.45,1.37
+5,C5,customer,4.31,0.86
+6,C6,customer,2.52,5.05
+7,C7,customer,0.83,2.35
+8,C8,customer,6.32,5.4
+9,C9,customer,2.54,5.79
+10,C10,customer,7.72,0.66

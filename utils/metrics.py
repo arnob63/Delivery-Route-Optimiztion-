@@ -38,7 +38,36 @@ def euclidean_distance(city_a, city_b):
     return math.sqrt(dx * dx + dy * dy)
 
 
-def build_distance_matrix(cities):
+def haversine_distance_km(coord_a, coord_b):
+    """
+    Calculate the straight-line (great-circle) distance in kilometers between
+    two (latitude, longitude) points on Earth using the Haversine formula.
+
+    Note: This is straight-line distance in km, NOT road distance.
+
+    Parameters:
+        coord_a (tuple): (latitude, longitude) in decimal degrees
+        coord_b (tuple): (latitude, longitude) in decimal degrees
+
+    Returns:
+        float: straight-line distance in kilometers
+    """
+    earth_radius_km = 6371.0
+    lat1, lon1 = math.radians(coord_a[0]), math.radians(coord_a[1])
+    lat2, lon2 = math.radians(coord_b[0]), math.radians(coord_b[1])
+
+    dlat = lat2 - lat1
+    dlon = lon2 - lon1
+
+    a = (
+        math.sin(dlat / 2) ** 2
+        + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    )
+    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+    return earth_radius_km * c
+
+
+def build_distance_matrix(cities, distance_fn=None):
     """
     Build a 2D table (matrix) of distances between every pair of cities.
 
@@ -64,6 +93,9 @@ def build_distance_matrix(cities):
     Returns:
         list of lists: a 2D grid where [i][j] = distance from city i to city j
     """
+    if distance_fn is None:
+        distance_fn = euclidean_distance
+
     n = len(cities)
 
     # Create an n x n grid filled with zeros
@@ -74,7 +106,7 @@ def build_distance_matrix(cities):
     for i in range(n):
         for j in range(n):
             if i != j:   # skip the diagonal — a city is 0 away from itself
-                matrix[i][j] = euclidean_distance(cities[i], cities[j])
+                matrix[i][j] = distance_fn(cities[i], cities[j])
 
     return matrix
 
