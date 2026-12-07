@@ -33,10 +33,10 @@ def render_sidebar():
     num_customers = st.sidebar.slider(
         "Number of customers",
         min_value=3,
-        max_value=10,
+        max_value=25,
         value=10,
         step=1,
-        help="Choose how many customers (C1 to C10) to visit from the Warehouse.",
+        help="Choose how many customers (C1 to C25) to visit from the Warehouse.",
     )
 
     # ── 2. Mode & Algorithm Choice ─────────────────────────────────────────

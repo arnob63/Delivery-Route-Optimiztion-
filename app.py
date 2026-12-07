@@ -81,7 +81,7 @@ def main():
     st.title("Delivery Route Optimizer (TSP)")
     st.caption(
         "Synthetic sample data on a **10 km × 10 km** city grid "
-        "(1 Warehouse + up to 10 Customers, generated with seed 42)."
+        "(1 Warehouse + up to 25 Customers, generated with seed 42)."
     )
     st.info("Distance = straight line between two points, in km. Not road distance.")
 
@@ -134,11 +134,12 @@ def main():
         winner = summary[0]
         fastest = min(summary, key=lambda row: row["elapsed_time"])
 
-        # Side-by-side route plots (one per algorithm)
-        st.subheader("Route Plots (Side by Side)")
-        cols = st.columns(3)
-        for col, name in zip(cols, results.keys()):
-            with col:
+        # One big route plot at a time using tabs (identical size across all 3)
+        st.subheader("Route Plots")
+        tab_names = list(results.keys())
+        tabs = st.tabs(tab_names)
+        for tab, name in zip(tabs, tab_names):
+            with tab:
                 render_algorithm_card(name, results[name], problem, num_customers)
 
         # One comparison table with Shortest & Fastest badges

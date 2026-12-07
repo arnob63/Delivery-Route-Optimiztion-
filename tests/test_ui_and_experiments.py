@@ -54,6 +54,19 @@ class TestCharts:
         assert isinstance(fig, Figure)
         plt.close(fig)
 
+    def test_plot_synthetic_route_25_customers_same_size(self):
+        from core.tsp import load_csv_problem
+        csv_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "data", "locations.csv")
+        )
+        problem = load_csv_problem(csv_path, num_customers=25)
+        route = list(range(problem["num_cities"]))
+        fig_hc = plot_synthetic_route(problem["cities"], problem["names"], route, "Hill Climbing")
+        fig_sa = plot_synthetic_route(problem["cities"], problem["names"], route, "Simulated Annealing")
+        assert list(fig_hc.get_size_inches()) == list(fig_sa.get_size_inches())
+        plt.close(fig_hc)
+        plt.close(fig_sa)
+
     def test_plot_route_2d_returns_figure(self):
         problem = create_tsp_problem(6, seed=42)
         fig = plot_route_2d(problem["cities"], [0, 1, 2, 3, 4, 5], title="Test Route")

@@ -287,19 +287,19 @@ class TestHaversineAndCSVLoader:
         assert dist == pytest.approx(111.1949, rel=1e-3)
         assert haversine_distance_km((24.8949, 91.8687), (24.8949, 91.8687)) == 0.0
 
-    def test_load_csv_problem_11_rows(self):
-        """data/locations.csv must load 11 rows (Warehouse + C1..C10) on a 10 km x 10 km grid."""
+    def test_load_csv_problem_26_rows(self):
+        """data/locations.csv must load 26 rows (Warehouse + C1..C25) on a 10 km x 10 km grid."""
         csv_path = os.path.abspath(
             os.path.join(os.path.dirname(__file__), "..", "data", "locations.csv")
         )
         problem = load_csv_problem(csv_path)
-        assert problem["num_cities"] == 11
+        assert problem["num_cities"] == 26
         assert problem["names"][0] == "Warehouse"
-        assert problem["names"][1:] == [f"C{i}" for i in range(1, 11)]
+        assert problem["names"][1:] == [f"C{i}" for i in range(1, 26)]
         assert problem["types"][0] == "warehouse"
         assert problem["unit"] == "km"
         assert problem["is_synthetic"] is True
-        assert len(problem["dist_matrix"]) == 11
+        assert len(problem["dist_matrix"]) == 26
         for x_km, y_km in problem["cities"]:
             assert 0.0 <= x_km <= 10.0
             assert 0.0 <= y_km <= 10.0
