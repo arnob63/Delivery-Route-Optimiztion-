@@ -160,3 +160,48 @@ def render_sidebar():
             "Genetic Algorithm": ga_params,
         },
     }
+
+
+# ── Advanced settings shown inside an expander on the main page ──────────
+ALGO_CARD_TEXT = {
+    "Hill Climbing": "Improves the current route by checking nearby alternatives.",
+    "Simulated Annealing": "Sometimes accepts worse routes to escape local optima.",
+    "Genetic Algorithm": "Evolves multiple candidate routes using selection, crossover and mutation.",
+}
+ALGO_ICONS = {"Hill Climbing": "⛰️", "Simulated Annealing": "🔥", "Genetic Algorithm": "🧬"}
+
+
+def render_algorithm_settings():
+    """
+    Draw the 'Advanced settings' expander and return the parameters for each
+    algorithm. The defaults are tuned for road distances of a few km.
+    """
+    with st.expander("⚙️ Advanced settings (optional — defaults work well)"):
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            st.markdown("**⛰️ Hill Climbing**")
+            hc_iters = st.number_input("Attempts (swaps to try)", 500, 50000, 5000, 500)
+        with c2:
+            st.markdown("**🔥 Simulated Annealing**")
+            sa_temp = st.number_input("Starting temperature", 1.0, 500.0, 20.0, 1.0,
+                                      help="Higher = accepts worse routes more often at the start.")
+            sa_cool = st.select_slider("Cooling rate", [0.95, 0.98, 0.99, 0.995, 0.998, 0.999], 0.995,
+                                       help="Closer to 1 = cools slower and searches longer.")
+        with c3:
+            st.markdown("**🧬 Genetic Algorithm**")
+            ga_pop = st.number_input("Population size", 10, 300, 50, 10)
+            ga_gens = st.number_input("Generations", 10, 1000, 200, 10)
+            ga_mut = st.number_input("Mutation rate", 0.0, 0.5, 0.02, 0.01, format="%.2f")
+            ga_elite = st.number_input("Elite size", 0, 50, 5, 1)
+        st.caption("Random seed is fixed at 42, so the same settings always give the same result.")
+
+    return {
+        "Hill Climbing": {"max_iterations": int(hc_iters)},
+        "Simulated Annealing": {"initial_temperature": float(sa_temp), "cooling_rate": float(sa_cool)},
+        "Genetic Algorithm": {
+            "population_size": int(ga_pop),
+            "generations": int(ga_gens),
+            "mutation_rate": float(ga_mut),
+            "elite_size": int(min(ga_elite, ga_pop - 1)),
+        },
+    }

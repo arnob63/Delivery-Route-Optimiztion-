@@ -244,3 +244,59 @@ def swap_two_cities(route):
     new_route[i], new_route[j] = new_route[j], new_route[i]
 
     return new_route
+
+
+# ── Latitude/longitude dataset + road-distance problem ───────────────────
+def load_latlon_locations(filepath="data/locations.csv"):
+    """
+    Read the synthetic delivery dataset (columns: location_id, name, type,
+    latitude, longitude). The warehouse is always returned first (index 0),
+    so every route starts and ends there.
+
+    Returns a list of dicts: {"name", "type", "lat", "lon"}.
+    """
+    with open(filepath, "r", newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    required = {"location_id", "name", "type", "latitude", "longitude"}
+    if not rows or not required.issubset(rows[0].keys()):
+        raise ValueError(f"{filepath} must have the columns: {', '.join(sorted(required))}")
+
+    warehouses = [r for r in rows if r["type"].strip().lower() == "warehouse"]
+    customers = [r for r in rows if r["type"].strip().lower() != "warehouse"]
+    if len(warehouses) != 1:
+        raise ValueError("The dataset must contain exactly one warehouse.")
+
+    return [
+        {
+            "name": r["name"].strip(),
+            "type": r["type"].strip().lower(),
+            "lat": float(r["latitude"]),
+            "lon": float(r["longitude"]),
+        }
+        for r in warehouses + customers
+    ]
+
+
+def build_problem_from_matrix(locations, dist_matrix, distance_method):
+    """
+    Package locations and ONE distance matrix into the problem dict that all
+    three algorithms receive. Because they all get this same dict, they are
+    compared fairly on identical input.
+    """
+    return {
+        "cities":          [(loc["lat"], loc["lon"]) for loc in locations],
+        "names":           [loc["name"] for loc in locations],
+        "types":           [loc["type"] for loc in locations],
+        "dist_matrix":     dist_matrix,
+        "num_cities":      len(locations),
+        "warehouse_index": 0,
+        "unit":            "km",
+        "distance_method": distance_method,
+        "is_synthetic":    True,
+    }
+
+
+def build_straight_line_matrix(locations):
+    """Great-circle (straight-line) km between every pair. Used only as a labelled backup."""
+    points = [(loc["lat"], loc["lon"]) for loc in locations]
+    return build_distance_matrix(points, distance_fn=haversine_distance_km)

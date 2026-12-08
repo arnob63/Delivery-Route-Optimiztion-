@@ -1,27 +1,12 @@
-location_id,name,type,x_km,y_km
-0,Warehouse,warehouse,5.0,5.0
-1,C1,customer,6.23,0.82
-2,C2,customer,3.02,2.56
-3,C3,customer,7.08,6.55
-4,C4,customer,8.45,1.37
-5,C5,customer,4.31,0.86
-6,C6,customer,2.52,5.05
-7,C7,customer,0.83,2.35
-8,C8,customer,6.32,5.4
-9,C9,customer,2.54,5.79
-10,C10,customer,7.72,0.66
-11,C11,customer,7.69,6.74
-12,C12,customer,3.59,1.97
-13,C13,customer,9.02,3.56
-14,C14,customer,1.42,1.45
-15,C15,customer,8.06,5.91
-16,C16,customer,7.7,7.02
-17,C17,customer,5.32,9.16
-18,C18,customer,3.93,5.46
-19,C19,customer,7.9,6.04
-20,C20,customer,8.18,5.68
-21,C21,customer,6.8,1.0
-22,C22,customer,2.61,3.15
-23,C23,customer,1.3,2.65
-24,C24,customer,1.49,3.05
-25,C25,customer,6.19,3.81
+location_id,name,type,latitude,longitude
+0,Warehouse,warehouse,48.195523,16.359071
+1,Customer 1,customer,48.200453,16.331457
+2,Customer 2,customer,48.188800,16.342946
+3,Customer 3,customer,48.203833,16.369383
+4,Customer 4,customer,48.208439,16.335004
+5,Customer 5,customer,48.193555,16.331764
+6,Customer 6,customer,48.187214,16.359788
+7,Customer 7,customer,48.180823,16.341457
+8,Customer 8,customer,48.200719,16.361787
+9,Customer 9,customer,48.210848,16.349175
+10,Customer 10,customer,48.182992,16.335583

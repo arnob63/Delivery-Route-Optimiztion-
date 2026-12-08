@@ -1,173 +1,399 @@
 """
 app.py
 ------
-Main Streamlit Application for Delivery Route Optimizer (Synthetic 10 km x 10 km City)
+Delivery Route Optimizer — Streamlit dashboard.
 
 HOW TO RUN:
     cd "C:/Delivery Route Optimizer"
     streamlit run app.py
+
+WORKFLOW (what happens, step by step):
+  1. Load the fixed synthetic dataset (data/locations.csv): 1 warehouse + 10 customers.
+  2. Ask OSRM for the ROAD distance (km) between every pair of stops -> distance matrix.
+  3. Give that SAME matrix to Hill Climbing, Simulated Annealing and Genetic Algorithm.
+  4. Each algorithm returns its best visiting order and its total road distance.
+  5. Ask OSRM for the street-by-street shape of the chosen order and draw it on the map.
 """
 
 import os
+
 import matplotlib.pyplot as plt
 import streamlit as st
+from streamlit_folium import st_folium
 
+from core.optimizer import ALGORITHMS, run_single_algorithm
+from core.road_routing import RoutingError, get_road_distance_matrix, get_road_route
 from core.tsp import (
-    load_csv_problem,
+    build_problem_from_matrix,
+    build_straight_line_matrix,
+    load_latlon_locations,
     rotate_route_to_warehouse,
     verify_route,
 )
-from core.optimizer import (
-    run_single_algorithm,
-    compare_all_algorithms,
-    get_comparison_summary,
-)
-from ui.sidebar import render_sidebar, ALGO_DESCRIPTIONS
-from ui.charts import plot_synthetic_route, plot_comparison_bar
+from ui.charts import plot_comparison_bar
+from ui.map_view import ALGO_COLORS, build_road_route_map
+from ui.sidebar import ALGO_CARD_TEXT, ALGO_ICONS, render_algorithm_settings
 
 DATA_PATH = os.path.join(os.path.dirname(__file__), "data", "locations.csv")
-DEFAULT_SEED = 42
+SEED = 42
+DEMO_AREA = "Vienna, Austria (fixed demo area)"
+
+CSS = """
+<style>
+.block-container {padding-top: 1.6rem; max-width: 1350px;}
+h1 {font-weight: 800 !important; letter-spacing: -0.5px;}
+.step-title {font-size: 1.35rem; font-weight: 700; margin: 1.2rem 0 .3rem 0;}
+.step-num {display:inline-block; background:#2563eb; color:#fff; border-radius:50%;
+           width:30px; height:30px; line-height:30px; text-align:center; margin-right:8px; font-size:1rem;}
+.seq-item {padding: 5px 0; border-bottom: 1px solid rgba(148,163,184,.25); font-size: .95rem;}
+.seq-badge {display:inline-block; min-width:26px; height:26px; line-height:26px; border-radius:50%;
+            color:#fff; text-align:center; font-weight:700; font-size:.8rem; margin-right:8px;}
+.seq-wh {border-radius:6px; background:#0f172a;}
+.seq-leg {float:right; color:#64748b; font-size:.85rem;}
+</style>
+"""
 
 
-def format_route_text(route, names):
-    """Format a rotated route as: Warehouse -> C3 -> C7 -> ... -> Warehouse."""
-    closed = route + [route[0]]
-    return " -> ".join(names[idx] for idx in closed)
+def step_title(number, text):
+    st.markdown(f'<div class="step-title"><span class="step-num">{number}</span>{text}</div>',
+                unsafe_allow_html=True)
 
 
-def render_algorithm_card(name, data, problem, num_customers):
-    """Render one big Matplotlib route plot, result card, and route check."""
-    rotated_route = rotate_route_to_warehouse(
-        data["best_route"],
-        warehouse_index=problem["warehouse_index"],
-    )
-    is_valid = verify_route(
-        rotated_route,
-        num_cities=problem["num_cities"],
-        warehouse_index=problem["warehouse_index"],
-    )
+# ── Cached data access (avoids repeated file reads and OSRM requests) ─────
+@st.cache_data(show_spinner=False)
+def cached_locations(path):
+    return load_latlon_locations(path)
 
-    fig = plot_synthetic_route(
-        cities=problem["cities"],
-        names=problem["names"],
-        route=rotated_route,
-        algorithm_name=name,
-        title=name,
-    )
-    st.pyplot(fig)
-    plt.close(fig)
 
+@st.cache_data(show_spinner=False)
+def cached_road_matrix(points):
+    return get_road_distance_matrix(list(points))
+
+
+@st.cache_data(show_spinner=False)
+def cached_road_route(points_in_order):
+    return get_road_route(list(points_in_order))
+
+
+def reset_results():
+    st.session_state.results = {}
+    st.session_state.shown = None
+
+
+def init_state():
+    defaults = {"dataset_loaded": False, "distance_mode": "road", "results": {},
+                "shown": None, "last_params": None, "routing_error": None}
+    for key, value in defaults.items():
+        st.session_state.setdefault(key, value)
+
+
+# ── Section 1: dataset ─────────────────────────────────────────────────────
+def section_dataset():
+    step_title(1, "Delivery Dataset")
+    if not st.session_state.dataset_loaded:
+        with st.container(border=True):
+            st.write("Start by loading the sample dataset: **1 warehouse and 10 customers** "
+                     "(synthetic sample data, not real people or addresses).")
+            if st.button("📂 Load sample dataset", type="primary"):
+                st.session_state.dataset_loaded = True
+                st.rerun()
+        return None
+
+    try:
+        locations = cached_locations(DATA_PATH)
+    except (OSError, ValueError) as err:
+        st.error(f"Could not read the dataset file `data/locations.csv`: {err}")
+        return None
+
+    n_customers = sum(1 for loc in locations if loc["type"] == "customer")
+    road_mode = st.session_state.distance_mode == "road"
     with st.container(border=True):
-        st.markdown(f"**Truck route length:** `{data['best_distance']:.2f} km`")
-        st.markdown(f"**Computer thinking time:** `{data['elapsed_time']:.4f} s`")
-        st.markdown(f"**Route:** {format_route_text(rotated_route, problem['names'])}")
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("🏭 Warehouses", 1)
+        c2.metric("📦 Customers", n_customers)
+        c3.metric("📍 Demo area", "Vienna")
+        c4.metric("📏 Distance", "Road (OSRM)" if road_mode else "Straight line")
 
-    if is_valid:
-        st.success(
-            f"Route check: All {num_customers} customers visited once. "
-            "Starts and ends at Warehouse."
+        left, right = st.columns([3, 2])
+        with left:
+            st.dataframe(
+                [{"ID": i, "Name": loc["name"], "Type": loc["type"].capitalize(),
+                  "Latitude": round(loc["lat"], 6), "Longitude": round(loc["lon"], 6)}
+                 for i, loc in enumerate(locations)],
+                hide_index=True, width="stretch", height=250,
+            )
+        with right:
+            st.markdown(
+                f"- **Source:** synthetic sample data (random seed 42), points snapped to the "
+                f"nearest road with OSRM\n"
+                f"- **File:** `data/locations.csv`\n"
+                f"- **Area:** {DEMO_AREA}\n"
+                f"- **Coordinates:** latitude / longitude (WGS84, decimal degrees)\n"
+                f"- **Distance method:** "
+                + ("driving distance along roads in km, from OSRM (OpenStreetMap data)"
+                   if road_mode else "**straight-line km (backup mode, not roads)**")
+            )
+            b1, b2 = st.columns(2)
+            with open(DATA_PATH, "rb") as f:
+                b1.download_button("⬇️ Download CSV", f.read(), "locations.csv", "text/csv")
+            if b2.button("↺ Restore sample dataset"):
+                cached_locations.clear()
+                st.session_state.distance_mode = "road"
+                st.session_state.routing_error = None
+                reset_results()
+                st.toast("Sample dataset restored.")
+                st.rerun()
+    return locations
+
+
+def build_problem(locations):
+    """Build the ONE distance matrix that all three algorithms share."""
+    points = tuple((loc["lat"], loc["lon"]) for loc in locations)
+    if st.session_state.distance_mode == "road":
+        try:
+            with st.spinner("Getting road distances between all stops from OSRM..."):
+                matrix = cached_road_matrix(points)
+            st.session_state.routing_error = None
+            return build_problem_from_matrix(locations, matrix, "road")
+        except RoutingError as err:
+            st.session_state.routing_error = str(err)
+            st.error(f"🚧 **Road distances are not available.** {err}")
+            st.write("You can try again, or continue in a clearly labelled straight-line mode "
+                     "(the map will then show dashed straight lines, NOT roads).")
+            c1, c2, _ = st.columns([1, 2, 3])
+            if c1.button("🔄 Try again"):
+                cached_road_matrix.clear()
+                st.rerun()
+            if c2.button("Use straight-line distances instead"):
+                st.session_state.distance_mode = "straight"
+                reset_results()
+                st.rerun()
+            return None
+    return build_problem_from_matrix(locations, build_straight_line_matrix(locations), "straight")
+
+
+# ── Section 2: algorithms ──────────────────────────────────────────────────
+def run_algorithms(names, problem, params):
+    for name in names:
+        with st.spinner(f"Running {name}..."):
+            result = run_single_algorithm(name, problem, params.get(name), seed=SEED)
+        result["route"] = rotate_route_to_warehouse(result["best_route"], warehouse_index=0)
+        result["valid"] = verify_route(result["route"], problem["num_cities"], warehouse_index=0)
+        st.session_state.results[name] = result
+    st.session_state.shown = names[0] if len(names) == 1 else min(
+        st.session_state.results, key=lambda n: st.session_state.results[n]["best_distance"])
+
+
+def section_algorithms(problem):
+    step_title(2, "Choose Optimization")
+    params = render_algorithm_settings()
+    if st.session_state.last_params is not None and params != st.session_state.last_params \
+            and st.session_state.results:
+        reset_results()
+        st.info("Settings changed — previous results were cleared. Run the algorithms again.")
+    st.session_state.last_params = params
+
+    cols = st.columns(3)
+    for col, name in zip(cols, ALGORITHMS):
+        with col, st.container(border=True):
+            st.markdown(f"#### {ALGO_ICONS[name]} {name}")
+            st.caption(ALGO_CARD_TEXT[name])
+            done = name in st.session_state.results
+            if st.button(f"Run {name}", key=f"run_{name}", width="stretch",
+                         type="secondary"):
+                run_algorithms([name], problem, params)
+                st.rerun()
+            if done:
+                st.markdown(f"✅ **{st.session_state.results[name]['best_distance']:.2f} km**")
+
+    if st.button("🚀 Run All Algorithms", type="primary", width="stretch"):
+        run_algorithms(list(ALGORITHMS), problem, params)
+        st.success("All three algorithms finished on the same distance matrix.")
+        st.rerun()
+
+
+# ── Section 3: map + sequence ──────────────────────────────────────────────
+def section_route(locations, problem):
+    step_title(3, "Optimized Route")
+    results = st.session_state.results
+    road_mode = problem["distance_method"] == "road"
+
+    if not road_mode:
+        st.warning("⚠️ **Straight-line backup mode:** dashed lines connect stops directly. "
+                   "They are NOT roads, and distances are straight-line km.")
+
+    if not results:
+        st.info("The map shows the warehouse and customers. Run an algorithm above to see the "
+                "optimized delivery route.")
+        st_folium(build_road_route_map(locations), height=560, use_container_width=True,
+                  returned_objects=[], key="map_empty")
+        return
+
+    names = [n for n in ALGORITHMS if n in results]
+    if st.session_state.shown not in names:
+        st.session_state.shown = names[0]
+    shown = st.radio("Show the route found by:", names, horizontal=True,
+                     index=names.index(st.session_state.shown),
+                     format_func=lambda n: f"{ALGO_ICONS[n]} {n}")
+    st.session_state.shown = shown
+    result = results[shown]
+    route = result["route"]
+    closed = route + [route[0]]
+    color = ALGO_COLORS[shown]
+
+    geometry, road_km = None, None
+    if road_mode:
+        try:
+            with st.spinner("Getting the street-by-street route from OSRM..."):
+                road = cached_road_route(tuple(problem["cities"][i] for i in closed))
+            geometry, road_km = road["geometry"], road["distance_km"]
+        except RoutingError as err:
+            st.error(f"🚧 **Could not draw the road route on the map.** {err} "
+                     "The stop order and distance below are still correct; no straight lines "
+                     "are drawn in place of roads.")
+
+    map_col, info_col = st.columns([7, 3])
+    with map_col:
+        fmap = build_road_route_map(locations, route=route, geometry=geometry,
+                                    algorithm_name=shown, total_km=result["best_distance"],
+                                    straight_line=not road_mode)
+        st_folium(fmap, height=600, use_container_width=True, returned_objects=[],
+                  key=f"map_{shown}_{problem['distance_method']}")
+
+    with info_col, st.container(border=True):
+        st.markdown(f"<h4 style='color:{color};margin:0'>{ALGO_ICONS[shown]} {shown}</h4>",
+                    unsafe_allow_html=True)
+        unit = "km by road" if road_mode else "km straight-line"
+        st.metric("Total route distance", f"{result['best_distance']:.2f} km", help=unit)
+        st.metric("Algorithm execution time", f"{result['elapsed_time']:.4f} s",
+                  help="Computer time to find the route — NOT the driver's travel time.")
+        if result["valid"]:
+            st.success("Valid route: every customer visited once, starts and ends at the warehouse.")
+        else:
+            st.error("Route check failed.")
+
+        st.markdown("**Delivery sequence**")
+        names_list = problem["names"]
+        dm = problem["dist_matrix"]
+        html = ['<div>']
+        for pos, idx in enumerate(closed):
+            leg = f'<span class="seq-leg">+{dm[closed[pos-1]][idx]:.2f} km</span>' if pos else ""
+            if idx == 0:
+                label = "Start" if pos == 0 else "Return"
+                html.append(f'<div class="seq-item"><span class="seq-badge seq-wh">W</span>'
+                            f'{label}: Warehouse{leg}</div>')
+            else:
+                html.append(f'<div class="seq-item"><span class="seq-badge" style="background:{color}">'
+                            f'{pos}</span>{names_list[idx]}{leg}</div>')
+        html.append("</div>")
+        st.markdown("".join(html), unsafe_allow_html=True)
+
+    if road_km is not None:
+        st.caption(
+            f"Optimised distance (sum of the OSRM road-distance matrix): **{result['best_distance']:.2f} km**. "
+            f"Length of the drawn road route from OSRM: **{road_km:.2f} km**. "
+            "These are the same road network, so they agree closely."
         )
+
+
+# ── Section 4: comparison ──────────────────────────────────────────────────
+def section_compare(problem):
+    step_title(4, "Compare Results")
+    results = st.session_state.results
+    if not results:
+        st.info("Run the algorithms to compare them. **Run All Algorithms** gives the full comparison.")
+        return
+    road_mode = problem["distance_method"] == "road"
+    names = [n for n in ALGORITHMS if n in results]
+    shortest = min(names, key=lambda n: results[n]["best_distance"])
+    fastest = min(names, key=lambda n: results[n]["elapsed_time"])
+
+    rows = []
+    for n in names:
+        r = results[n]
+        badge = " ".join(b for b, ok in (("🏆 Shortest", n == shortest), ("⚡ Fastest", n == fastest)) if ok)
+        rows.append({
+            "Algorithm": f"{ALGO_ICONS[n]} {n}",
+            "Total distance (km)": round(r["best_distance"], 2),
+            "Execution time (s)": round(r["elapsed_time"], 4),
+            "Delivery locations": f"1 warehouse + {problem['num_cities'] - 1} customers",
+            "Valid route": "✅" if r["valid"] else "❌",
+            "Result": badge if len(names) > 1 else "—",
+        })
+    st.dataframe(rows, hide_index=True, width="stretch")
+    st.caption(("Distance = road km from OSRM. " if road_mode else "Distance = straight-line km. ")
+               + "Execution time = how long the computer took to search, not delivery time. "
+               "These are heuristic searches: they find good routes but do not guarantee the best possible one.")
+
+    if len(names) > 1:
+        summary = [{"algorithm": n, "best_distance": results[n]["best_distance"],
+                    "elapsed_time": results[n]["elapsed_time"]} for n in names]
+        fig = plot_comparison_bar(summary)
+        st.pyplot(fig)
+        plt.close(fig)
     else:
-        st.error("Route check failed: invalid route order.")
+        st.caption("Run the other algorithms (or Run All) to see a comparison chart.")
+
+
+def how_it_works():
+    with st.expander("❓ How Does It Work?"):
+        st.markdown(
+            """
+**The problem (TSP).** The *Travelling Salesman Problem* asks: in what order should one
+driver visit every customer exactly once and come back to the start, so that the total
+distance is as short as possible?
+
+**Where the locations come from.** `data/locations.csv` holds 1 warehouse and 10 customers.
+They are synthetic: random points (seed 42) in a fixed area of Vienna, moved onto the nearest
+road. They are not real customers or addresses.
+
+**The distance matrix.** Before searching, the app asks OSRM (a free routing engine built on
+OpenStreetMap) for the *driving* distance from every stop to every other stop. This 11 × 11
+table is the distance matrix. All three algorithms use exactly this table.
+
+**How optimization works.** A route is just an order of stops. An algorithm tries many orders,
+adds up the matrix distances of each, and keeps the shortest one it finds.
+
+- ⛰️ **Hill Climbing** swaps two stops; it keeps the change only if the route gets shorter.
+  Fast, but it can get stuck in a "local optimum".
+- 🔥 **Simulated Annealing** also swaps stops, but sometimes accepts a longer route on purpose
+  (more often at a high "temperature" at the start) to escape getting stuck.
+- 🧬 **Genetic Algorithm** keeps a population of routes, picks good ones (selection), mixes
+  them (crossover) and makes small random changes (mutation), over many generations.
+
+**Total distance** is the driving distance in km of the whole loop: warehouse → all
+customers → warehouse.
+
+**Execution time** is how long the computer took to search. It is *not* the driver's travel time.
+
+**Why results differ.** Each algorithm explores different routes with different randomness,
+so they can stop at different answers. None of them guarantees the perfect route.
+
+**The map** asks OSRM for the street-by-street path of the chosen order, so the coloured line
+follows real roads.
+"""
+        )
 
 
 def main():
-    st.set_page_config(
-        page_title="Delivery Route Optimizer (TSP)",
-        page_icon="🚚",
-        layout="wide",
-    )
+    st.set_page_config(page_title="Delivery Route Optimizer", page_icon="🚚", layout="wide")
+    st.markdown(CSS, unsafe_allow_html=True)
+    init_state()
 
-    st.title("Delivery Route Optimizer (TSP)")
-    st.caption(
-        "Synthetic sample data on a **10 km × 10 km** city grid "
-        "(1 Warehouse + up to 25 Customers, generated with seed 42)."
-    )
-    st.info("Distance = straight line between two points, in km. Not road distance.")
+    st.title("🚚 Delivery Route Optimizer")
+    st.caption("Plan the shortest delivery loop for one driver — from the warehouse, through every "
+               "customer, and back — using three AI search algorithms on real road distances.")
+    how_it_works()
 
-    # ── How Does It Work? ──────────────────────────────────────────────────
-    with st.expander("How Does It Work?", expanded=False):
-        st.write(
-            "A delivery driver starts at the **Warehouse**, visits every customer "
-            "exactly once, and returns to the **Warehouse**. Trying every order by "
-            "hand gets slow quickly, so we compare three AI search methods:"
-        )
-        st.markdown(
-            f"- **Hill Climbing:** {ALGO_DESCRIPTIONS['Hill Climbing']}\n"
-            f"- **Simulated Annealing:** {ALGO_DESCRIPTIONS['Simulated Annealing']}\n"
-            f"- **Genetic Algorithm:** {ALGO_DESCRIPTIONS['Genetic Algorithm']}\n\n"
-            "*Note: All locations in `data/locations.csv` are synthetic sample data.*"
-        )
-
-    # ── 1. Read sidebar settings & load CSV ────────────────────────────────
-    config = render_sidebar()
-    num_customers = config["num_customers"]
-    mode = config["mode"]
-    selected_algorithm = config["selected_algorithm"]
-    params_by_algo = config["params_by_algo"]
-
-    problem = load_csv_problem(DATA_PATH, num_customers=num_customers)
-
-    # ── 2. Run chosen mode ─────────────────────────────────────────────────
-    if mode == "Single Algorithm":
-        with st.spinner(f"Running {selected_algorithm}..."):
-            result = run_single_algorithm(
-                algorithm_name=selected_algorithm,
-                problem=problem,
-                params=params_by_algo.get(selected_algorithm),
-                seed=DEFAULT_SEED,
-            )
-
-        st.subheader(f"Route Result — {selected_algorithm}")
-        st.caption(ALGO_DESCRIPTIONS[selected_algorithm])
-        render_algorithm_card(selected_algorithm, result, problem, num_customers)
-
-    else:
-        with st.spinner("Running all three algorithms..."):
-            results = compare_all_algorithms(
-                problem=problem,
-                params_by_algo=params_by_algo,
-                seed=DEFAULT_SEED,
-            )
-            summary = get_comparison_summary(results)
-
-        winner = summary[0]
-        fastest = min(summary, key=lambda row: row["elapsed_time"])
-
-        # One big route plot at a time using tabs (identical size across all 3)
-        st.subheader("Route Plots")
-        tab_names = list(results.keys())
-        tabs = st.tabs(tab_names)
-        for tab, name in zip(tabs, tab_names):
-            with tab:
-                render_algorithm_card(name, results[name], problem, num_customers)
-
-        # One comparison table with Shortest & Fastest badges
-        st.subheader("Comparison Table")
-        table_rows = []
-        for row in summary:
-            badges = []
-            if row["algorithm"] == winner["algorithm"]:
-                badges.append("🏆 Shortest")
-            if row["algorithm"] == fastest["algorithm"]:
-                badges.append("⚡ Fastest")
-            table_rows.append({
-                "Algorithm": row["algorithm"],
-                "Truck route length (km)": round(row["best_distance"], 2),
-                "Computer thinking time (s)": round(row["elapsed_time"], 4),
-                "Badges": " | ".join(badges) if badges else "—",
-            })
-        st.dataframe(table_rows, width="stretch", hide_index=True)
-        st.caption(
-            "Thinking time = how long the algorithm took to find the route. "
-            "It is not the delivery time."
-        )
-
-        # One comparison bar chart
-        st.subheader("Route Length & Thinking Time Comparison")
-        fig_bar = plot_comparison_bar(summary)
-        st.pyplot(fig_bar)
-        plt.close(fig_bar)
+    locations = section_dataset()
+    if locations is None:
+        return
+    problem = build_problem(locations)
+    if problem is None:
+        return
+    section_algorithms(problem)
+    section_route(locations, problem)
+    section_compare(problem)
 
 
 if __name__ == "__main__":

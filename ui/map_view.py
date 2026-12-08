@@ -95,3 +95,226 @@ def build_route_map(cities, route, algorithm_name="Optimized Route"):
         ).add_to(route_map)
 
     return route_map
+
+
+# ── Interactive map for the synthetic 10 km x 10 km CSV dataset ───────────
+# The synthetic (x_km, y_km) points are laid over a real base map only so the
+# route can be shown on an interactive map. 1 km on the grid = 1 km on the map,
+# so the drawn straight lines have the same length the algorithms use.
+KM_GRID_ORIGIN = (24.8949, 91.8687)   # lat/lon placed at grid point (5 km, 5 km)
+KM_GRID_CENTER = (5.0, 5.0)
+
+
+def km_grid_to_latlon(cities, origin=KM_GRID_ORIGIN, center=KM_GRID_CENTER):
+    """Convert (x_km, y_km) points into (lat, lon) using a flat-earth offset."""
+    import math
+    lat0, lon0 = origin
+    km_per_deg_lat = 110.574
+    km_per_deg_lon = 111.320 * math.cos(math.radians(lat0))
+    coords = []
+    for x, y in cities:
+        lat = lat0 + (y - center[1]) / km_per_deg_lat
+        lon = lon0 + (x - center[0]) / km_per_deg_lon
+        coords.append((float(lat), float(lon)))
+    return coords
+
+
+def build_km_route_map(cities, names, route, algorithm_name, total_distance=None,
+                       dist_matrix=None, height_zoom=13):
+    """
+    Interactive Folium map of one algorithm's ACTUAL route.
+
+    - route must start with the warehouse (use rotate_route_to_warehouse first)
+    - Warehouse = dark square "W" marker
+    - Customers = circles numbered by VISIT ORDER (1, 2, 3...)
+    - Route line in the algorithm colour, closed back to the warehouse,
+      with animated dashes showing the driving direction
+    """
+    from folium.plugins import AntPath
+
+    latlon = km_grid_to_latlon(cities)
+    color = ALGO_COLORS.get(algorithm_name, "#dc2626")
+
+    lats = [c[0] for c in latlon]
+    lons = [c[1] for c in latlon]
+    route_map = folium.Map(
+        location=[sum(lats) / len(lats), sum(lons) / len(lons)],
+        zoom_start=height_zoom,
+        tiles="OpenStreetMap",
+        control_scale=True,
+    )
+    route_map.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(30, 30))
+
+    closed = list(route) + [route[0]]
+    path = [latlon[i] for i in closed]
+    dist_label = f" — {total_distance:.2f} km (straight-line)" if total_distance is not None else ""
+    folium.PolyLine(path, color=color, weight=5, opacity=0.35).add_to(route_map)
+    AntPath(
+        path, color=color, weight=4, opacity=0.95, delay=1200, dash_array=[12, 18],
+        tooltip=f"{algorithm_name} route{dist_label}",
+    ).add_to(route_map)
+
+    # Customers numbered by visit order
+    cumulative = 0.0
+    for visit_num in range(1, len(route)):
+        prev_idx, idx = route[visit_num - 1], route[visit_num]
+        lat, lon = latlon[idx]
+        name = names[idx]
+        x, y = cities[idx]
+        leg_txt = ""
+        if dist_matrix is not None:
+            leg = dist_matrix[prev_idx][idx]
+            cumulative += leg
+            leg_txt = f"<br>Leg from {names[prev_idx]}: {leg:.2f} km<br>Distance so far: {cumulative:.2f} km"
+        popup = f"<b>Stop {visit_num}: {name}</b><br>Position: ({x:.2f} km, {y:.2f} km){leg_txt}"
+        icon_html = (
+            f'<div style="background:{color};color:#fff;border:2px solid #fff;border-radius:50%;'
+            f'width:28px;height:28px;line-height:24px;text-align:center;font-weight:700;'
+            f'font-size:13px;box-shadow:0 1px 4px rgba(0,0,0,.45);">{visit_num}</div>'
+        )
+        folium.Marker(
+            [lat, lon],
+            tooltip=f"Stop {visit_num}: {name}",
+            popup=folium.Popup(popup, max_width=260),
+            icon=folium.DivIcon(html=icon_html, icon_size=(28, 28), icon_anchor=(14, 14)),
+        ).add_to(route_map)
+
+    # Warehouse on top
+    w = route[0]
+    wlat, wlon = latlon[w]
+    wh_html = (
+        '<div style="background:#1e3a8a;color:#fff;border:2px solid #fff;border-radius:4px;'
+        'width:34px;height:34px;line-height:30px;text-align:center;font-weight:800;font-size:15px;'
+        'box-shadow:0 1px 5px rgba(0,0,0,.5);">W</div>'
+    )
+    folium.Marker(
+        [wlat, wlon],
+        tooltip=f"{names[w]} (start and end)",
+        popup=folium.Popup(
+            f"<b>{names[w]}</b><br>Start and end of the route<br>{algorithm_name}{dist_label}",
+            max_width=260,
+        ),
+        icon=folium.DivIcon(html=wh_html, icon_size=(34, 34), icon_anchor=(17, 17)),
+        z_index_offset=1000,
+    ).add_to(route_map)
+
+    return route_map
+
+
+# ── Road-following delivery map (latitude / longitude dataset) ────────────
+WAREHOUSE_COLOR = "#0f172a"
+
+
+def _legend_html(route_color, algorithm_name, straight_line):
+    route_label = ("Straight-line legs (NOT roads)" if straight_line
+                   else f"Road route — {algorithm_name}") if algorithm_name else None
+    dash = "border-top:3px dashed" if straight_line else "border-top:5px solid"
+    route_row = (
+        f'<div style="display:flex;align-items:center;gap:8px;margin-top:6px;">'
+        f'<span style="display:inline-block;width:26px;{dash} {route_color};"></span>{route_label}</div>'
+        if route_label else ""
+    )
+    return f"""
+    <div style="position:fixed;bottom:22px;left:22px;z-index:9999;background:rgba(255,255,255,.96);
+                border:1px solid #cbd5e1;border-radius:10px;padding:10px 14px;font:13px/1.35 sans-serif;
+                color:#0f172a;box-shadow:0 2px 8px rgba(0,0,0,.15);">
+      <div style="font-weight:700;margin-bottom:6px;">Map legend</div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span style="display:inline-block;width:18px;height:18px;background:{WAREHOUSE_COLOR};border-radius:4px;
+                     color:#fff;font-size:11px;text-align:center;line-height:18px;">W</span>Warehouse (start &amp; end)</div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+        <span style="display:inline-block;width:18px;height:18px;background:{route_color if algorithm_name else '#64748b'};
+                     border-radius:50%;color:#fff;font-size:11px;text-align:center;line-height:18px;">1</span>
+        {'Customer (number = stop order)' if algorithm_name else 'Customer (not yet routed)'}</div>
+      {route_row}
+    </div>"""
+
+
+def build_road_route_map(locations, route=None, geometry=None, algorithm_name=None,
+                         total_km=None, straight_line=False):
+    """
+    Interactive delivery map.
+
+    locations      list of {"name","type","lat","lon"} (warehouse first)
+    route          visiting order as indices, starting with the warehouse (0);
+                   None = just show the stops before any algorithm has run
+    geometry       list of (lat, lon) points along the streets from OSRM
+    straight_line  True only in the clearly-labelled backup mode
+    """
+    color = ALGO_COLORS.get(algorithm_name, "#2563eb")
+    points = [(loc["lat"], loc["lon"]) for loc in locations]
+    route_map = folium.Map(location=points[0], zoom_start=14, tiles="OpenStreetMap",
+                           control_scale=True)
+
+    # Route line
+    if route is not None:
+        closed = list(route) + [route[0]]
+        if straight_line:
+            folium.PolyLine([points[i] for i in closed], color=color, weight=4, opacity=0.9,
+                            dash_array="10 10",
+                            tooltip="Straight-line legs (not actual roads)").add_to(route_map)
+        elif geometry:
+            folium.PolyLine(geometry, color="#ffffff", weight=10, opacity=0.9).add_to(route_map)
+            folium.PolyLine(
+                geometry, color=color, weight=6, opacity=0.95,
+                tooltip=f"{algorithm_name}: {total_km:.2f} km by road" if total_km else algorithm_name,
+            ).add_to(route_map)
+
+    # Stop number for each customer (position in the visiting order)
+    stop_number = {idx: pos for pos, idx in enumerate(route)} if route is not None else {}
+
+    for idx, loc in enumerate(locations):
+        if idx == 0:
+            continue
+        number = stop_number.get(idx)
+        badge = str(number) if number is not None else "•"
+        bg = color if number is not None else "#64748b"
+        popup = (f"<b>{loc['name']}</b> <i>(synthetic)</i><br>"
+                 + (f"Delivery stop: <b>{number}</b> of {len(locations) - 1}<br>" if number else "")
+                 + f"Lat {loc['lat']:.5f}, Lon {loc['lon']:.5f}")
+        html = (
+            f'<div style="display:flex;align-items:center;gap:4px;white-space:nowrap;">'
+            f'<div style="background:{bg};color:#fff;border:2px solid #fff;border-radius:50%;width:28px;'
+            f'height:28px;line-height:24px;text-align:center;font:700 13px sans-serif;'
+            f'box-shadow:0 1px 4px rgba(0,0,0,.45);">{badge}</div>'
+            f'<div style="background:rgba(255,255,255,.92);border:1px solid #cbd5e1;border-radius:6px;'
+            f'padding:1px 6px;font:600 11px sans-serif;color:#0f172a;">{loc["name"]}</div></div>'
+        )
+        folium.Marker(
+            [loc["lat"], loc["lon"]],
+            tooltip=f"{loc['name']}" + (f" — stop {number}" if number else ""),
+            popup=folium.Popup(popup, max_width=240),
+            icon=folium.DivIcon(html=html, icon_size=(130, 28), icon_anchor=(14, 14)),
+        ).add_to(route_map)
+
+    wh = locations[0]
+    wh_html = (
+        f'<div style="display:flex;align-items:center;gap:4px;white-space:nowrap;">'
+        f'<div style="background:{WAREHOUSE_COLOR};color:#fff;border:3px solid #fbbf24;border-radius:8px;'
+        f'width:36px;height:36px;line-height:30px;text-align:center;font:800 16px sans-serif;'
+        f'box-shadow:0 2px 6px rgba(0,0,0,.5);">W</div>'
+        f'<div style="background:{WAREHOUSE_COLOR};color:#fff;border-radius:6px;padding:2px 7px;'
+        f'font:700 11px sans-serif;">WAREHOUSE</div></div>'
+    )
+    wh_popup = (f"<b>{wh['name']}</b> <i>(synthetic)</i><br>Start and end of every route<br>"
+                f"Lat {wh['lat']:.5f}, Lon {wh['lon']:.5f}")
+    if total_km is not None:
+        wh_popup += f"<br>Total route: <b>{total_km:.2f} km</b>"
+    folium.Marker(
+        [wh["lat"], wh["lon"]],
+        tooltip="Warehouse (start & end)",
+        popup=folium.Popup(wh_popup, max_width=240),
+        icon=folium.DivIcon(html=wh_html, icon_size=(140, 36), icon_anchor=(18, 18)),
+        z_index_offset=1000,
+    ).add_to(route_map)
+
+    # Fit the whole route and all stops into view
+    all_pts = points + (list(geometry) if (geometry and not straight_line) else [])
+    lats = [p[0] for p in all_pts]
+    lons = [p[1] for p in all_pts]
+    route_map.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(40, 40))
+
+    route_map.get_root().html.add_child(
+        folium.Element(_legend_html(color, algorithm_name if route is not None else None, straight_line))
+    )
+    return route_map

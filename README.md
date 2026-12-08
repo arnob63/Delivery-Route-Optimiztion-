@@ -8,6 +8,20 @@ A university Artificial Intelligence project that solves the **Traveling Salesma
 
 ---
 
+## What the app does
+
+1 warehouse + 10 synthetic customers (`data/locations.csv`, fixed demo area in Vienna, seed 42).
+Road distances come from the free OSRM routing service (OpenStreetMap data, no API key).
+All three algorithms optimise on the same road-distance matrix, and the map draws the
+chosen order along real streets. OSRM answers are cached in `data/osrm_cache.json`, so the
+demo also works if the service is down. If OSRM fails with no cache, the app shows an error
+and offers a clearly labelled straight-line mode (never disguised as roads).
+
+`python generate_dataset.py` rebuilds the dataset (needs internet). The old 10 km grid data
+is kept in `data/grid_locations.csv` for the tests and experiments.
+
+---
+
 ## Setup
 
 1. Install Python 3.11 or 3.12 from https://www.python.org/downloads/

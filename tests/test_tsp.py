@@ -288,9 +288,9 @@ class TestHaversineAndCSVLoader:
         assert haversine_distance_km((24.8949, 91.8687), (24.8949, 91.8687)) == 0.0
 
     def test_load_csv_problem_26_rows(self):
-        """data/locations.csv must load 26 rows (Warehouse + C1..C25) on a 10 km x 10 km grid."""
+        """data/grid_locations.csv must load 26 rows (Warehouse + C1..C25) on a 10 km x 10 km grid."""
         csv_path = os.path.abspath(
-            os.path.join(os.path.dirname(__file__), "..", "data", "locations.csv")
+            os.path.join(os.path.dirname(__file__), "..", "data", "grid_locations.csv")
         )
         problem = load_csv_problem(csv_path)
         assert problem["num_cities"] == 26
@@ -307,7 +307,7 @@ class TestHaversineAndCSVLoader:
     def test_load_csv_subset_and_rotate_verify(self):
         """Slicing 5 customers returns 6 rows, and rotation preserves a valid Warehouse tour."""
         csv_path = os.path.abspath(
-            os.path.join(os.path.dirname(__file__), "..", "data", "locations.csv")
+            os.path.join(os.path.dirname(__file__), "..", "data", "grid_locations.csv")
         )
         problem = load_csv_problem(csv_path, num_customers=5)
         assert problem["num_cities"] == 6

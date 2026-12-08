@@ -57,7 +57,7 @@ class TestCharts:
     def test_plot_synthetic_route_25_customers_same_size(self):
         from core.tsp import load_csv_problem
         csv_path = os.path.abspath(
-            os.path.join(os.path.dirname(__file__), "..", "data", "locations.csv")
+            os.path.join(os.path.dirname(__file__), "..", "data", "grid_locations.csv")
         )
         problem = load_csv_problem(csv_path, num_customers=25)
         route = list(range(problem["num_cities"]))
@@ -101,3 +101,31 @@ class TestCharts:
 if __name__ == "__main__":
     import pytest
     pytest.main([__file__, "-v"])
+
+
+class TestKmRouteMap:
+
+    def test_km_grid_to_latlon_center_and_scale(self):
+        from ui.map_view import km_grid_to_latlon, KM_GRID_ORIGIN
+        from utils.metrics import haversine_distance_km
+        coords = km_grid_to_latlon([(5.0, 5.0), (8.0, 9.0)])
+        assert coords[0] == KM_GRID_ORIGIN
+        # 3-4-5 triangle: map distance should match the 5 km grid distance
+        assert abs(haversine_distance_km(coords[0], coords[1]) - 5.0) < 0.05
+
+    def test_build_km_route_map_uses_actual_route(self):
+        from core.tsp import load_csv_problem, rotate_route_to_warehouse
+        from core.optimizer import run_single_algorithm
+        from ui.map_view import build_km_route_map
+        csv_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "grid_locations.csv"))
+        problem = load_csv_problem(csv_path, num_customers=10)
+        for name in ["Hill Climbing", "Simulated Annealing", "Genetic Algorithm"]:
+            result = run_single_algorithm(name, problem, seed=42)
+            route = rotate_route_to_warehouse(result["best_route"])
+            m = build_km_route_map(problem["cities"], problem["names"], route, name,
+                                   total_distance=result["best_distance"],
+                                   dist_matrix=problem["dist_matrix"])
+            assert isinstance(m, folium.Map)
+            html = m.get_root().render()
+            assert f"{result['best_distance']:.2f} km" in html
+            assert "Stop 10:" in html and "Warehouse (start and end)" in html
