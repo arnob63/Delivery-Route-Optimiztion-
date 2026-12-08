@@ -28,6 +28,7 @@ dependency is needed.
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -83,7 +84,11 @@ def _osrm_request(path, base_url=None, cache_path=CACHE_PATH, use_cache=True):
 
     url = (base_url or OSRM_BASE_URL).rstrip("/") + path
     try:
-        data = _http_get_json(url)
+        try:
+            data = _http_get_json(url)
+        except (urllib.error.URLError, TimeoutError, OSError):
+            time.sleep(1.0)              # the free server is sometimes busy: retry once
+            data = _http_get_json(url)
     except urllib.error.HTTPError as err:
         raise RoutingError(f"The routing service answered with HTTP error {err.code}.") from err
     except (urllib.error.URLError, TimeoutError, OSError) as err:

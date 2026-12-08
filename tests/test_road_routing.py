@@ -118,3 +118,19 @@ def test_all_pair_routes_and_overlay_map(monkeypatch):
         connections=[p["geometry"] for p in pairs.values()],
     ).get_root().render()
     assert "Hill Climbing (15.50 km)" in html and "All possible road connections" in html
+
+
+def test_validate_custom_locations():
+    from core.tsp import validate_custom_locations
+    rows = [{"name": "Warehouse", "lat": 24.899, "lon": 91.870}] + [
+        {"name": f"C{i}", "lat": 24.89 + i * 0.002, "lon": 91.86} for i in range(1, 5)]
+    locs = validate_custom_locations(rows + [{"name": None, "lat": None, "lon": None}])
+    assert len(locs) == 5 and locs[0]["type"] == "warehouse" and locs[1]["type"] == "customer"
+    with pytest.raises(ValueError, match="outside"):
+        validate_custom_locations(rows + [{"name": "Far", "lat": 48.2, "lon": 16.3}])
+    with pytest.raises(ValueError, match="between"):
+        validate_custom_locations(rows[:3])
+    with pytest.raises(ValueError, match="different name"):
+        validate_custom_locations(rows + [dict(rows[1])])
+    with pytest.raises(ValueError, match="numbers"):
+        validate_custom_locations(rows + [{"name": "X", "lat": "abc", "lon": 91.86}])

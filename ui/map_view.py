@@ -143,7 +143,7 @@ def build_km_route_map(cities, names, route, algorithm_name, total_distance=None
         tiles="OpenStreetMap",
         control_scale=True,
     )
-    route_map.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(30, 30))
+    route_map.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(20, 20))
 
     closed = list(route) + [route[0]]
     path = [latlon[i] for i in closed]
@@ -202,6 +202,27 @@ def build_km_route_map(cities, names, route, algorithm_name, total_distance=None
 
 
 # ── Road-following delivery map (latitude / longitude dataset) ────────────
+from branca.element import MacroElement
+from jinja2 import Template
+
+
+class _LockViewToArea(MacroElement):
+    """
+    After the map has fitted itself to the customers, lock the zoom-out limit and
+    the drag area to that view. Zooming in still works normally.
+    """
+    _template = Template("""
+        {% macro script(this, kwargs) %}
+        (function(map) {
+            setTimeout(function() {
+                map.setMinZoom(map.getZoom());
+                map.setMaxBounds(map.getBounds().pad(0.08));
+                map.options.maxBoundsViscosity = 0.9;
+            }, 1500);
+        })({{ this._parent.get_name() }});
+        {% endmacro %}
+    """)
+
 WAREHOUSE_COLOR = "#0f172a"
 
 
@@ -257,15 +278,9 @@ def build_road_route_map(locations, route=None, geometry=None, algorithm_name=No
     """
     color = ALGO_COLORS.get(algorithm_name, "#2563eb")
     points = [(loc["lat"], loc["lon"]) for loc in locations]
-    # Keep the map on the delivery area: users can zoom in and out (buttons or mouse
-    # wheel) and pan, but cannot zoom out or drag far away from the stops.
-    pad = 0.015  # about 1.5 km of surrounding streets on every side
-    route_map = folium.Map(
-        location=points[0], zoom_start=14, tiles="OpenStreetMap", control_scale=True,
-        min_zoom=13, max_zoom=18, scroll_wheel_zoom=True, max_bounds=True,
-        min_lat=min(p[0] for p in points) - pad, max_lat=max(p[0] for p in points) + pad,
-        min_lon=min(p[1] for p in points) - pad, max_lon=max(p[1] for p in points) + pad,
-    )
+    route_map = folium.Map(location=points[0], zoom_start=14, tiles="OpenStreetMap",
+                           control_scale=True, max_zoom=18, scroll_wheel_zoom=True,
+                           zoom_snap=0.25, zoom_delta=0.5)
 
     # All possible road connections between stops (thin grey network)
     for geo in connections or []:
@@ -340,11 +355,12 @@ def build_road_route_map(locations, route=None, geometry=None, algorithm_name=No
         z_index_offset=1000,
     ).add_to(route_map)
 
-    # Fit the whole route and all stops into view
-    all_pts = points + (list(geometry) if (geometry and not straight_line) else [])
-    lats = [p[0] for p in all_pts]
-    lons = [p[1] for p in all_pts]
-    route_map.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(40, 40))
+    # Fit the view tightly to the customer area. After that first fit, the zoom-out
+    # limit and the drag limit are locked to this area (users can still zoom in).
+    lats = [p[0] for p in points]
+    lons = [p[1] for p in points]
+    route_map.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(20, 20))
+    route_map.add_child(_LockViewToArea())
 
     route_map.get_root().html.add_child(
         folium.Element(_legend_html(color, algorithm_name if route is not None else None, straight_line,

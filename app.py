@@ -23,12 +23,15 @@ from streamlit_folium import st_folium
 
 from core.optimizer import ALGORITHMS, run_single_algorithm
 from core.road_routing import (RoutingError, get_all_pair_routes, get_road_distance_matrix,
-                                get_road_route)
+                                get_road_route, snap_to_road)
 from core.tsp import (
     build_problem_from_matrix,
     build_straight_line_matrix,
+    MAX_CUSTOMERS,
+    MIN_CUSTOMERS,
     load_latlon_locations,
     rotate_route_to_warehouse,
+    validate_custom_locations,
     verify_route,
 )
 from ui.charts import plot_comparison_bar
@@ -91,12 +94,73 @@ def reset_results():
 
 def init_state():
     defaults = {"dataset_loaded": False, "distance_mode": "road", "results": {},
-                "shown": None, "last_params": None, "routing_error": None}
+                "shown": None, "last_params": None, "routing_error": None,
+                "custom_locations": None}
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
 
 
 # ── Section 1: dataset ─────────────────────────────────────────────────────
+def restore_sample():
+    cached_locations.clear()
+    st.session_state.custom_locations = None
+    st.session_state.distance_mode = "road"
+    st.session_state.routing_error = None
+    st.session_state.pop("custom_editor", None)
+    st.session_state.pop("show_editor", None)
+    reset_results()
+
+
+def locations_csv(locations):
+    lines = ["location_id,name,type,latitude,longitude"]
+    lines += [f'{i},"{loc["name"]}",{loc["type"]},{loc["lat"]:.6f},{loc["lon"]:.6f}'
+              for i, loc in enumerate(locations)]
+    return "\n".join(lines).encode("utf-8")
+
+
+def custom_points_editor(sample):
+    """Let the user edit, add or remove points, then snap them to roads with OSRM."""
+    if not st.toggle("✏️ Use your own points (edit, add or remove customers)", key="show_editor"):
+        return
+    with st.container(border=True):
+        st.caption(
+            f"First row = **warehouse**, other rows = customers ({MIN_CUSTOMERS}–{MAX_CUSTOMERS}). "
+            "Points must be inside the Sylhet demo area. Tip: right-click a place in "
+            "OpenStreetMap or Google Maps to copy its latitude and longitude. "
+            "Each point is moved to the nearest road, then road distances are rebuilt (needs internet)."
+        )
+        start = st.session_state.custom_locations or sample
+        edited = st.data_editor(
+            [{"Name": loc["name"], "Latitude": loc["lat"], "Longitude": loc["lon"]} for loc in start],
+            num_rows="dynamic", hide_index=False, width="stretch", key="custom_editor",
+            column_config={
+                "Latitude": st.column_config.NumberColumn(format="%.6f", step=0.000001),
+                "Longitude": st.column_config.NumberColumn(format="%.6f", step=0.000001),
+            },
+        )
+        if st.button("✅ Use these points", type="primary"):
+            try:
+                locs = validate_custom_locations(
+                    [{"name": r.get("Name"), "lat": r.get("Latitude"), "lon": r.get("Longitude")}
+                     for r in edited])
+            except ValueError as err:
+                st.error(f"⚠️ {err}")
+                return
+            try:
+                with st.spinner("Moving each point to the nearest road (OSRM)..."):
+                    for loc in locs:
+                        loc["lat"], loc["lon"] = snap_to_road(loc["lat"], loc["lon"])
+            except RoutingError as err:
+                st.error(f"🚧 **Could not place the points on roads.** {err} "
+                         "Your points were not changed.")
+                return
+            st.session_state.custom_locations = locs
+            st.session_state.distance_mode = "road"
+            reset_results()
+            st.toast(f"Using your {len(locs) - 1} customers. Road distances will be rebuilt.")
+            st.rerun()
+
+
 def section_dataset():
     step_title(1, "Delivery Dataset")
     if not st.session_state.dataset_loaded:
@@ -109,14 +173,18 @@ def section_dataset():
         return None
 
     try:
-        locations = cached_locations(DATA_PATH)
+        sample = cached_locations(DATA_PATH)
     except (OSError, ValueError) as err:
         st.error(f"Could not read the dataset file `data/locations.csv`: {err}")
         return None
 
+    custom = st.session_state.custom_locations
+    locations = custom or sample
     n_customers = sum(1 for loc in locations if loc["type"] == "customer")
     road_mode = st.session_state.distance_mode == "road"
     with st.container(border=True):
+        if custom:
+            st.info("✏️ **Using your own points.** Press *Restore sample dataset* to go back.")
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("🏭 Warehouses", 1)
         c2.metric("📦 Customers", n_customers)
@@ -132,10 +200,11 @@ def section_dataset():
                 hide_index=True, width="stretch", height=250,
             )
         with right:
+            source = ("your own points, snapped to the nearest road with OSRM" if custom else
+                      "synthetic sample data (random seed 42), points snapped to the nearest road with OSRM")
             st.markdown(
-                f"- **Source:** synthetic sample data (random seed 42), points snapped to the "
-                f"nearest road with OSRM\n"
-                f"- **File:** `data/locations.csv`\n"
+                f"- **Source:** {source}\n"
+                f"- **File:** {'not saved (in this session only)' if custom else '`data/locations.csv`'}\n"
                 f"- **Area:** {DEMO_AREA}\n"
                 f"- **Coordinates:** latitude / longitude (WGS84, decimal degrees)\n"
                 f"- **Distance method:** "
@@ -143,15 +212,13 @@ def section_dataset():
                    if road_mode else "**straight-line km (backup mode, not roads)**")
             )
             b1, b2 = st.columns(2)
-            with open(DATA_PATH, "rb") as f:
-                b1.download_button("⬇️ Download CSV", f.read(), "locations.csv", "text/csv")
+            b1.download_button("⬇️ Download CSV", locations_csv(locations),
+                               "custom_locations.csv" if custom else "locations.csv", "text/csv")
             if b2.button("↺ Restore sample dataset"):
-                cached_locations.clear()
-                st.session_state.distance_mode = "road"
-                st.session_state.routing_error = None
-                reset_results()
+                restore_sample()
                 st.toast("Sample dataset restored.")
                 st.rerun()
+        custom_points_editor(sample)
     return locations
 
 
@@ -387,12 +454,13 @@ driver visit every customer exactly once and come back to the start, so that the
 distance is as short as possible?
 
 **Where the locations come from.** `data/locations.csv` holds 1 warehouse and 10 customers.
+You can also type your own points under *Use your own points*.
 They are synthetic: random points (seed 42) in a fixed area of Sylhet City, moved onto the nearest
 road. They are not real customers or addresses.
 
 **The distance matrix.** Before searching, the app asks OSRM (a free routing engine built on
-OpenStreetMap) for the *driving* distance from every stop to every other stop. This 11 × 11
-table is the distance matrix. All three algorithms use exactly this table.
+OpenStreetMap) for the *driving* distance from every stop to every other stop. This table
+(11 × 11 for the sample) is the distance matrix. All three algorithms use exactly this table.
 
 **How optimization works.** A route is just an order of stops. An algorithm tries many orders,
 adds up the matrix distances of each, and keeps the shortest one it finds.

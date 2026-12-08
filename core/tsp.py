@@ -300,3 +300,50 @@ def build_straight_line_matrix(locations):
     """Great-circle (straight-line) km between every pair. Used only as a labelled backup."""
     points = [(loc["lat"], loc["lon"]) for loc in locations]
     return build_distance_matrix(points, distance_fn=haversine_distance_km)
+
+
+# ── Custom points entered in the app ───────────────────────────────────────
+SYLHET_AREA = {"lat_min": 24.86, "lat_max": 24.94, "lon_min": 91.82, "lon_max": 91.92}
+MIN_CUSTOMERS, MAX_CUSTOMERS = 3, 12
+
+
+def validate_custom_locations(rows, area=SYLHET_AREA,
+                              min_customers=MIN_CUSTOMERS, max_customers=MAX_CUSTOMERS):
+    """
+    Check points typed in the app. rows = list of {"name", "lat", "lon"}; the
+    FIRST row is the warehouse, the rest are customers. Returns the location
+    list used by the rest of the app, or raises ValueError with a clear message.
+    """
+    clean = []
+    for i, row in enumerate(rows, start=1):
+        name = str(row.get("name") or "").strip()
+        lat, lon = row.get("lat"), row.get("lon")
+        if not name and lat in (None, "") and lon in (None, ""):
+            continue  # ignore completely empty rows
+        if not name:
+            raise ValueError(f"Row {i}: please give the location a name.")
+        try:
+            lat, lon = float(lat), float(lon)
+        except (TypeError, ValueError):
+            raise ValueError(f"{name}: latitude and longitude must be numbers.") from None
+        if lat != lat or lon != lon:  # NaN from an empty cell
+            raise ValueError(f"{name}: latitude and longitude must be filled in.")
+        if not (area["lat_min"] <= lat <= area["lat_max"] and area["lon_min"] <= lon <= area["lon_max"]):
+            raise ValueError(
+                f"{name} is outside the Sylhet demo area (latitude {area['lat_min']}–{area['lat_max']}, "
+                f"longitude {area['lon_min']}–{area['lon_max']})."
+            )
+        clean.append({"name": name, "lat": lat, "lon": lon})
+
+    if not clean:
+        raise ValueError("Add a warehouse (first row) and some customers.")
+    n_customers = len(clean) - 1
+    if not (min_customers <= n_customers <= max_customers):
+        raise ValueError(f"Use between {min_customers} and {max_customers} customers "
+                         f"(you have {n_customers}).")
+    names = [c["name"] for c in clean]
+    if len(set(names)) != len(names):
+        raise ValueError("Every location needs a different name.")
+
+    return [{"name": c["name"], "type": "warehouse" if i == 0 else "customer",
+             "lat": c["lat"], "lon": c["lon"]} for i, c in enumerate(clean)]
