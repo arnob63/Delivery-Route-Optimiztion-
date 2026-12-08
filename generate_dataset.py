@@ -3,8 +3,8 @@ generate_dataset.py
 -------------------
 Creates the FIXED synthetic delivery dataset data/locations.csv (run once).
 
-  - Demonstration area: a fixed box in central Vienna, Austria
-    (chosen only because OpenStreetMap road data there is very complete).
+  - Demonstration area: a fixed box in central Sylhet City, Bangladesh
+    (north of the Surma river, around Zindabazar / Amberkhana).
   - 1 warehouse near the middle of the box + 10 customers at random
     positions made with random seed 42, so the result is reproducible.
   - Every point is moved ("snapped") onto the nearest drivable road with
@@ -26,10 +26,10 @@ OUTPUT_PATH = os.path.join(os.path.dirname(__file__), "data", "locations.csv")
 SEED = 42
 NUM_CUSTOMERS = 10
 # Fixed demo area (south-west, north-east corners)
-LAT_MIN, LAT_MAX = 48.180, 48.212
-LON_MIN, LON_MAX = 16.330, 16.388
-WAREHOUSE_START = (48.1955, 16.3590)
-MIN_GAP_KM = 0.45   # keep customers apart so markers do not overlap
+LAT_MIN, LAT_MAX = 24.888, 24.915
+LON_MIN, LON_MAX = 91.850, 91.890
+WAREHOUSE_START = (24.8990, 91.8700)
+MIN_GAP_KM = 0.40   # keep customers apart so markers do not overlap
 
 
 def approx_km(a, b):

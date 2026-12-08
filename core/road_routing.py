@@ -156,3 +156,17 @@ def snap_to_road(lat, lon, **kwargs):
     data = _osrm_request(f"/nearest/v1/driving/{lon:.6f},{lat:.6f}?number=1", **kwargs)
     snapped_lon, snapped_lat = data["waypoints"][0]["location"]
     return snapped_lat, snapped_lon
+
+
+def get_all_pair_routes(latlon_points, **kwargs):
+    """
+    Road path between EVERY pair of stops (i < j): the whole network of possible
+    legs the algorithms choose from. Returns {(i, j): {"geometry", "distance_km"}}.
+    Each pair is one OSRM request, cached like all other answers.
+    """
+    pairs = {}
+    n = len(latlon_points)
+    for i in range(n):
+        for j in range(i + 1, n):
+            pairs[(i, j)] = get_road_route([latlon_points[i], latlon_points[j]], **kwargs)
+    return pairs

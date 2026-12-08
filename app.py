@@ -22,7 +22,8 @@ import streamlit as st
 from streamlit_folium import st_folium
 
 from core.optimizer import ALGORITHMS, run_single_algorithm
-from core.road_routing import RoutingError, get_road_distance_matrix, get_road_route
+from core.road_routing import (RoutingError, get_all_pair_routes, get_road_distance_matrix,
+                                get_road_route)
 from core.tsp import (
     build_problem_from_matrix,
     build_straight_line_matrix,
@@ -36,7 +37,10 @@ from ui.sidebar import ALGO_CARD_TEXT, ALGO_ICONS, render_algorithm_settings
 
 DATA_PATH = os.path.join(os.path.dirname(__file__), "data", "locations.csv")
 SEED = 42
-DEMO_AREA = "Vienna, Austria (fixed demo area)"
+DEMO_AREA = "Sylhet City, Bangladesh (fixed demo area)"
+VIEW_SELECTED = "Selected route"
+VIEW_ALL_ALGOS = "All algorithms' routes"
+VIEW_ALL_LEGS = "All possible road connections"
 
 CSS = """
 <style>
@@ -75,6 +79,11 @@ def cached_road_route(points_in_order):
     return get_road_route(list(points_in_order))
 
 
+@st.cache_data(show_spinner=False)
+def cached_all_pairs(points):
+    return get_all_pair_routes(list(points))
+
+
 def reset_results():
     st.session_state.results = {}
     st.session_state.shown = None
@@ -111,7 +120,7 @@ def section_dataset():
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("🏭 Warehouses", 1)
         c2.metric("📦 Customers", n_customers)
-        c3.metric("📍 Demo area", "Vienna")
+        c3.metric("📍 Demo area", "Sylhet City")
         c4.metric("📏 Distance", "Road (OSRM)" if road_mode else "Straight line")
 
         left, right = st.columns([3, 2])
@@ -252,13 +261,47 @@ def section_route(locations, problem):
                      "The stop order and distance below are still correct; no straight lines "
                      "are drawn in place of roads.")
 
+    # Map view option: one route (default), every algorithm's route, or every possible road leg
+    view_options = [VIEW_SELECTED]
+    if road_mode and len(names) > 1:
+        view_options.append(VIEW_ALL_ALGOS)
+    if road_mode:
+        view_options.append(VIEW_ALL_LEGS)
+    view = st.radio("Map view", view_options, horizontal=True, key="map_view",
+                    help="Highlight more routes on the same map area.")         if len(view_options) > 1 else VIEW_SELECTED
+
+    other_routes, connections = None, None
+    if view == VIEW_ALL_ALGOS and geometry:
+        other_routes = {}
+        for name in names:
+            r = results[name]["route"]
+            try:
+                road = cached_road_route(tuple(problem["cities"][i] for i in r + [r[0]]))
+                other_routes[name] = (road["geometry"], results[name]["best_distance"])
+            except RoutingError as err:
+                st.error(f"🚧 Could not get the road route for {name}: {err}")
+        st.caption("All algorithms' routes: the selected one is solid with numbered stops; "
+                   "the others are dashed in their own colours.")
+    elif view == VIEW_ALL_LEGS:
+        try:
+            with st.spinner("Getting the road path between every pair of stops "
+                            "(first time only, then saved)..."):
+                pairs = cached_all_pairs(tuple(problem["cities"]))
+            connections = [p["geometry"] for p in pairs.values()]
+            st.caption(f"Grey lines = the road path between every pair of stops "
+                       f"({len(connections)} possible legs). These are all the legs the algorithms "
+                       f"can choose from; the coloured route is the order chosen by {shown}.")
+        except RoutingError as err:
+            st.error(f"🚧 **Could not get all possible road connections.** {err}")
+
     map_col, info_col = st.columns([7, 3])
     with map_col:
         fmap = build_road_route_map(locations, route=route, geometry=geometry,
                                     algorithm_name=shown, total_km=result["best_distance"],
-                                    straight_line=not road_mode)
+                                    straight_line=not road_mode, other_routes=other_routes,
+                                    connections=connections)
         st_folium(fmap, height=600, use_container_width=True, returned_objects=[],
-                  key=f"map_{shown}_{problem['distance_method']}")
+                  key=f"map_{shown}_{problem['distance_method']}_{view}")
 
     with info_col, st.container(border=True):
         st.markdown(f"<h4 style='color:{color};margin:0'>{ALGO_ICONS[shown]} {shown}</h4>",
@@ -344,7 +387,7 @@ driver visit every customer exactly once and come back to the start, so that the
 distance is as short as possible?
 
 **Where the locations come from.** `data/locations.csv` holds 1 warehouse and 10 customers.
-They are synthetic: random points (seed 42) in a fixed area of Vienna, moved onto the nearest
+They are synthetic: random points (seed 42) in a fixed area of Sylhet City, moved onto the nearest
 road. They are not real customers or addresses.
 
 **The distance matrix.** Before searching, the app asks OSRM (a free routing engine built on

@@ -1,12 +1,12 @@
 location_id,name,type,latitude,longitude
-0,Warehouse,warehouse,48.195523,16.359071
-1,Customer 1,customer,48.200453,16.331457
-2,Customer 2,customer,48.188800,16.342946
-3,Customer 3,customer,48.203833,16.369383
-4,Customer 4,customer,48.208439,16.335004
-5,Customer 5,customer,48.193555,16.331764
-6,Customer 6,customer,48.187214,16.359788
-7,Customer 7,customer,48.180823,16.341457
-8,Customer 8,customer,48.200719,16.361787
-9,Customer 9,customer,48.210848,16.349175
-10,Customer 10,customer,48.182992,16.335583
+0,Warehouse,warehouse,24.899138,91.870033
+1,Customer 1,customer,24.905197,91.850963
+2,Customer 2,customer,24.895406,91.858654
+3,Customer 3,customer,24.907681,91.876950
+4,Customer 4,customer,24.911991,91.853501
+5,Customer 5,customer,24.899468,91.850969
+6,Customer 6,customer,24.893922,91.870181
+7,Customer 7,customer,24.888616,91.857921
+8,Customer 8,customer,24.905532,91.871901
+9,Customer 9,customer,24.913845,91.863096
+10,Customer 10,customer,24.890520,91.853741

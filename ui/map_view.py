@@ -205,7 +205,7 @@ def build_km_route_map(cities, names, route, algorithm_name, total_distance=None
 WAREHOUSE_COLOR = "#0f172a"
 
 
-def _legend_html(route_color, algorithm_name, straight_line):
+def _legend_html(route_color, algorithm_name, straight_line, other_routes=None, connections=False):
     route_label = ("Straight-line legs (NOT roads)" if straight_line
                    else f"Road route — {algorithm_name}") if algorithm_name else None
     dash = "border-top:3px dashed" if straight_line else "border-top:5px solid"
@@ -214,6 +214,15 @@ def _legend_html(route_color, algorithm_name, straight_line):
         f'<span style="display:inline-block;width:26px;{dash} {route_color};"></span>{route_label}</div>'
         if route_label else ""
     )
+    for name, (_geo, km) in (other_routes or {}).items():
+        if name != algorithm_name:
+            route_row += (f'<div style="display:flex;align-items:center;gap:8px;margin-top:6px;">'
+                          f'<span style="display:inline-block;width:26px;border-top:4px dashed '
+                          f'{ALGO_COLORS.get(name, "#64748b")};"></span>{name} ({km:.2f} km)</div>')
+    if connections:
+        route_row += ('<div style="display:flex;align-items:center;gap:8px;margin-top:6px;">'
+                      '<span style="display:inline-block;width:26px;border-top:3px solid #94a3b8;"></span>'
+                      'All possible road connections</div>')
     return f"""
     <div style="position:fixed;bottom:22px;left:22px;z-index:9999;background:rgba(255,255,255,.96);
                 border:1px solid #cbd5e1;border-radius:10px;padding:10px 14px;font:13px/1.35 sans-serif;
@@ -231,7 +240,8 @@ def _legend_html(route_color, algorithm_name, straight_line):
 
 
 def build_road_route_map(locations, route=None, geometry=None, algorithm_name=None,
-                         total_km=None, straight_line=False):
+                         total_km=None, straight_line=False, other_routes=None,
+                         connections=None):
     """
     Interactive delivery map.
 
@@ -240,11 +250,33 @@ def build_road_route_map(locations, route=None, geometry=None, algorithm_name=No
                    None = just show the stops before any algorithm has run
     geometry       list of (lat, lon) points along the streets from OSRM
     straight_line  True only in the clearly-labelled backup mode
+    other_routes   optional {algorithm name: (geometry, km)} drawn underneath in
+                   their own colours ("All algorithms" view)
+    connections    optional list of road geometries between every pair of stops
+                   ("All possible connections" view)
     """
     color = ALGO_COLORS.get(algorithm_name, "#2563eb")
     points = [(loc["lat"], loc["lon"]) for loc in locations]
-    route_map = folium.Map(location=points[0], zoom_start=14, tiles="OpenStreetMap",
-                           control_scale=True)
+    # Keep the map on the delivery area: users can zoom in and out (buttons or mouse
+    # wheel) and pan, but cannot zoom out or drag far away from the stops.
+    pad = 0.015  # about 1.5 km of surrounding streets on every side
+    route_map = folium.Map(
+        location=points[0], zoom_start=14, tiles="OpenStreetMap", control_scale=True,
+        min_zoom=13, max_zoom=18, scroll_wheel_zoom=True, max_bounds=True,
+        min_lat=min(p[0] for p in points) - pad, max_lat=max(p[0] for p in points) + pad,
+        min_lon=min(p[1] for p in points) - pad, max_lon=max(p[1] for p in points) + pad,
+    )
+
+    # All possible road connections between stops (thin grey network)
+    for geo in connections or []:
+        folium.PolyLine(geo, color="#334155", weight=3.5, opacity=0.6).add_to(route_map)
+
+    # Other algorithms' routes, underneath the selected one
+    for name, (geo, km) in (other_routes or {}).items():
+        if name == algorithm_name or not geo:
+            continue
+        folium.PolyLine(geo, color=ALGO_COLORS.get(name, "#64748b"), weight=5, opacity=0.75,
+                        dash_array="8 6", tooltip=f"{name}: {km:.2f} km by road").add_to(route_map)
 
     # Route line
     if route is not None:
@@ -315,6 +347,7 @@ def build_road_route_map(locations, route=None, geometry=None, algorithm_name=No
     route_map.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(40, 40))
 
     route_map.get_root().html.add_child(
-        folium.Element(_legend_html(color, algorithm_name if route is not None else None, straight_line))
+        folium.Element(_legend_html(color, algorithm_name if route is not None else None, straight_line,
+                                    other_routes, bool(connections)))
     )
     return route_map

@@ -10,7 +10,7 @@ A university Artificial Intelligence project that solves the **Traveling Salesma
 
 ## What the app does
 
-1 warehouse + 10 synthetic customers (`data/locations.csv`, fixed demo area in Vienna, seed 42).
+1 warehouse + 10 synthetic customers (`data/locations.csv`, fixed demo area in central Sylhet City, seed 42).
 Road distances come from the free OSRM routing service (OpenStreetMap data, no API key).
 All three algorithms optimise on the same road-distance matrix, and the map draws the
 chosen order along real streets. OSRM answers are cached in `data/osrm_cache.json`, so the

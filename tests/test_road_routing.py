@@ -80,8 +80,8 @@ def test_dataset_has_one_warehouse_ten_customers():
     locs = load_latlon_locations(CSV)
     assert len(locs) == 11 and locs[0]["type"] == "warehouse"
     assert all(l["type"] == "customer" for l in locs[1:])
-    for l in locs:   # inside the fixed Vienna demo area
-        assert 48.17 < l["lat"] < 48.22 and 16.32 < l["lon"] < 16.40
+    for l in locs:   # inside the fixed Sylhet demo area
+        assert 24.88 < l["lat"] < 24.92 and 91.84 < l["lon"] < 91.90
 
 
 def test_all_algorithms_same_matrix_valid_routes():
@@ -104,3 +104,17 @@ def test_road_map_builds_with_and_without_route():
     assert "Map legend" in html and "12.34 km" in html and "WAREHOUSE" in html
     html2 = build_road_route_map(locs, route, None, "Hill Climbing", 9.0, straight_line=True).get_root().render()
     assert "NOT roads" in html2
+
+
+def test_all_pair_routes_and_overlay_map(monkeypatch):
+    monkeypatch.setattr(rr, "_http_get_json", fake_route)
+    pairs = rr.get_all_pair_routes(POINTS, cache_path=None)
+    assert sorted(pairs) == [(0, 1), (0, 2), (1, 2)]
+    locs = load_latlon_locations(CSV)
+    geo = [(l["lat"], l["lon"]) for l in locs]
+    html = build_road_route_map(
+        locs, list(range(11)), geo, "Genetic Algorithm", 12.0,
+        other_routes={"Hill Climbing": (geo, 15.5), "Genetic Algorithm": (geo, 12.0)},
+        connections=[p["geometry"] for p in pairs.values()],
+    ).get_root().render()
+    assert "Hill Climbing (15.50 km)" in html and "All possible road connections" in html
