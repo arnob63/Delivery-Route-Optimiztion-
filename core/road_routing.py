@@ -28,6 +28,8 @@ dependency is needed.
 
 import json
 import os
+import socket
+import ssl
 import time
 import urllib.error
 import urllib.request
@@ -65,11 +67,44 @@ def _save_cache(cache, cache_path):
         pass  # caching is only an optimisation
 
 
+def _make_ssl_context():
+    """
+    HTTPS certificate check that also works on macOS.
+    Python from python.org on a Mac often has no root certificates, so every
+    HTTPS request fails with CERTIFICATE_VERIFY_FAILED. The `certifi` package
+    (already installed together with Streamlit) ships a trusted certificate
+    list, so we use it when it is there. Verification always stays ON.
+    """
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except (ImportError, OSError, ssl.SSLError):
+        return ssl.create_default_context()
+
+
+SSL_CONTEXT = _make_ssl_context()
+
+
 def _http_get_json(url):
     """Download a URL and parse it as JSON. Separate function so tests can replace it."""
     request = urllib.request.Request(url, headers={"User-Agent": "delivery-route-optimizer-student-demo"})
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_S) as response:
+    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_S, context=SSL_CONTEXT) as response:
         return json.loads(response.read().decode("utf-8"))
+
+
+def _network_error_message(err):
+    """Turn a network exception into a message that names the real cause."""
+    reason = getattr(err, "reason", err)
+    if isinstance(reason, ssl.SSLError) or isinstance(err, ssl.SSLError):
+        return ("Could not open a secure (HTTPS) connection to the road-routing service (OSRM): "
+                f"the certificate check failed ({reason}). On a Mac, run "
+                "'Install Certificates.command' from the Python folder in Applications, "
+                "or run: pip install --upgrade certifi. Then restart the app.")
+    if isinstance(reason, (TimeoutError, socket.timeout)) or "timed out" in str(reason).lower():
+        return ("The road-routing service (OSRM) did not answer in time. "
+                "The free server may be busy: wait a few seconds and try again.")
+    return ("Could not reach the road-routing service (OSRM). "
+            f"Check the internet connection and try again. (Details: {reason})")
 
 
 def _osrm_request(path, base_url=None, cache_path=CACHE_PATH, use_cache=True):
@@ -92,10 +127,7 @@ def _osrm_request(path, base_url=None, cache_path=CACHE_PATH, use_cache=True):
     except urllib.error.HTTPError as err:
         raise RoutingError(f"The routing service answered with HTTP error {err.code}.") from err
     except (urllib.error.URLError, TimeoutError, OSError) as err:
-        raise RoutingError(
-            "Could not reach the road-routing service (OSRM). "
-            "Check the internet connection and try again."
-        ) from err
+        raise RoutingError(_network_error_message(err)) from err
     except ValueError as err:
         raise RoutingError("The routing service sent an unreadable answer.") from err
 

@@ -40,6 +40,18 @@ streamlit run app.py
 
 ---
 
+## Troubleshooting: "certificate check failed" on a Mac
+
+The app gets road distances from the free OSRM server over HTTPS. Python from
+python.org on macOS often has no root certificates, so HTTPS fails even when the
+internet works. The app already uses the `certifi` certificate list (installed
+with Streamlit). If the error still appears:
+
+1. Open **Applications > Python 3.x** and double-click **Install Certificates.command**, or run `pip install --upgrade certifi`.
+2. Restart the app (`python -m streamlit run app.py`).
+
+Certificate checking is never switched off.
+
 ## Run Benchmark Experiments
 
 ```bash

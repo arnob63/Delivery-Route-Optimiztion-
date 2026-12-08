@@ -153,3 +153,29 @@ def test_map_picking_helpers():
     moved = move_warehouse_point(pts, 24.90, 91.88)
     assert moved[0]["lon"] == 91.88 and moved[1:] == pts[1:]
     assert point_in_area(24.9, 91.87) and not point_in_area(48.2, 16.3)
+
+
+# ── Clear network error messages (e.g. macOS certificate problem) ─────────
+def _failing_fetch(exc):
+    def fetch(url):
+        raise exc
+    return fetch
+
+
+@pytest.mark.parametrize("exc, expected", [
+    (urllib.error.URLError(__import__("ssl").SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED")),
+     "certificate check failed"),
+    (urllib.error.URLError(TimeoutError("timed out")), "did not answer in time"),
+    (urllib.error.URLError(OSError("Name or service not known")), "Check the internet connection"),
+])
+def test_network_errors_name_the_real_cause(monkeypatch, exc, expected):
+    monkeypatch.setattr(rr, "_http_get_json", _failing_fetch(exc))
+    monkeypatch.setattr(rr.time, "sleep", lambda s: None)
+    with pytest.raises(rr.RoutingError, match=expected):
+        rr._osrm_request("/nearest/v1/driving/91.87,24.9", use_cache=False)
+
+
+def test_https_verification_stays_on():
+    import ssl
+    assert rr.SSL_CONTEXT.verify_mode == ssl.CERT_REQUIRED
+    assert rr.SSL_CONTEXT.check_hostname
