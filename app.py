@@ -29,13 +29,18 @@ from core.tsp import (
     build_straight_line_matrix,
     MAX_CUSTOMERS,
     MIN_CUSTOMERS,
+    SYLHET_AREA,
+    add_customer_point,
     load_latlon_locations,
+    move_warehouse_point,
+    point_in_area,
+    remove_nearest_customer,
     rotate_route_to_warehouse,
     validate_custom_locations,
     verify_route,
 )
 from ui.charts import plot_comparison_bar
-from ui.map_view import ALGO_COLORS, build_road_route_map
+from ui.map_view import ALGO_COLORS, build_pick_map, build_road_route_map
 from ui.sidebar import ALGO_CARD_TEXT, ALGO_ICONS, render_algorithm_settings
 
 DATA_PATH = os.path.join(os.path.dirname(__file__), "data", "locations.csv")
@@ -106,7 +111,7 @@ def restore_sample():
     st.session_state.custom_locations = None
     st.session_state.distance_mode = "road"
     st.session_state.routing_error = None
-    st.session_state.pop("custom_editor", None)
+    st.session_state.pop("draft_points", None)
     st.session_state.pop("show_editor", None)
     reset_results()
 
@@ -118,46 +123,106 @@ def locations_csv(locations):
     return "\n".join(lines).encode("utf-8")
 
 
-def custom_points_editor(sample):
-    """Let the user edit, add or remove points, then snap them to roads with OSRM."""
-    if not st.toggle("✏️ Use your own points (edit, add or remove customers)", key="show_editor"):
+PICK_ADD = "➕ Add a customer"
+PICK_REMOVE = "➖ Remove a customer"
+PICK_WAREHOUSE = "🏭 Move the warehouse"
+
+
+def handle_map_click(click, action):
+    """Apply ONE click on the picking map to the draft points (snapped to a road)."""
+    lat, lon = click["lat"], click["lng"]
+    draft = st.session_state.draft_points
+    try:
+        if action == PICK_REMOVE:
+            draft, name = remove_nearest_customer(draft, lat, lon)
+            st.session_state.pick_msg = ("success", f"Removed {name}.")
+        else:
+            if not point_in_area(lat, lon):
+                raise ValueError("That spot is outside the Sylhet demo area (dashed box).")
+            with st.spinner("Placing the point on the nearest road..."):
+                lat, lon = snap_to_road(lat, lon)
+            if action == PICK_ADD:
+                draft = add_customer_point(draft, lat, lon)
+                st.session_state.pick_msg = ("success", f"Added {draft[-1]['name']}.")
+            else:
+                draft = move_warehouse_point(draft, lat, lon)
+                st.session_state.pick_msg = ("success", "Moved the warehouse.")
+    except ValueError as err:
+        st.session_state.pick_msg = ("warning", str(err))
         return
+    except RoutingError as err:
+        st.session_state.pick_msg = ("error", f"Could not place the point on a road. {err}")
+        return
+    st.session_state.draft_points = draft
+
+
+def custom_points_editor(sample):
+    """Choose your own warehouse and customers by clicking on the map."""
+    if not st.toggle("✏️ Use your own points (pick them on the map)", key="show_editor"):
+        st.session_state.pop("draft_points", None)
+        return
+    if st.session_state.get("draft_points") is None:
+        st.session_state.draft_points = [dict(p) for p in (st.session_state.custom_locations or sample)]
+        st.session_state.seen_clicks = set()
+        st.session_state.pick_fresh = True   # ignore any click left over from earlier
+        st.session_state.pick_msg = None
+
     with st.container(border=True):
-        st.caption(
-            f"First row = **warehouse**, other rows = customers ({MIN_CUSTOMERS}–{MAX_CUSTOMERS}). "
-            "Points must be inside the Sylhet demo area. Tip: right-click a place in "
-            "OpenStreetMap or Google Maps to copy its latitude and longitude. "
-            "Each point is moved to the nearest road, then road distances are rebuilt (needs internet)."
+        st.markdown(
+            f"**Choose an action, then click on the map.** Each new point is moved onto the nearest "
+            f"road. Use {MIN_CUSTOMERS}–{MAX_CUSTOMERS} customers inside the dashed box. "
+            "When you are happy, press **Use these points** (needs internet)."
         )
-        start = st.session_state.custom_locations or sample
-        edited = st.data_editor(
-            [{"Name": loc["name"], "Latitude": loc["lat"], "Longitude": loc["lon"]} for loc in start],
-            num_rows="dynamic", hide_index=False, width="stretch", key="custom_editor",
-            column_config={
-                "Latitude": st.column_config.NumberColumn(format="%.6f", step=0.000001),
-                "Longitude": st.column_config.NumberColumn(format="%.6f", step=0.000001),
-            },
-        )
-        if st.button("✅ Use these points", type="primary"):
+        action = st.radio("Click on the map to:", [PICK_ADD, PICK_REMOVE, PICK_WAREHOUSE],
+                          horizontal=True, key="pick_action")
+        draft = st.session_state.draft_points
+        out = st_folium(build_pick_map(draft, SYLHET_AREA), height=480, use_container_width=True,
+                        returned_objects=["last_clicked", "last_object_clicked"], key="pick_map")
+
+        # Handle each NEW click exactly once (st_folium keeps returning the last click)
+        seen = st.session_state.seen_clicks
+        candidates = []
+        if out:
+            if action == PICK_REMOVE and out.get("last_object_clicked"):
+                candidates.append(out["last_object_clicked"])
+            if out.get("last_clicked"):
+                candidates.append(out["last_clicked"])
+        new_click = next((c for c in candidates if (c["lat"], c["lng"]) not in seen), None)
+        if st.session_state.pick_fresh:
+            new_click, st.session_state.pick_fresh = None, False
+        for c in candidates:
+            seen.add((c["lat"], c["lng"]))
+        if new_click:
+            handle_map_click(new_click, action)
+            st.rerun()
+
+        if st.session_state.pick_msg:
+            kind, text = st.session_state.pick_msg
+            getattr(st, kind)(text)
+
+        n_cust = len(draft) - 1
+        st.caption(f"Picked: 1 warehouse + {n_cust} customers.")
+        with st.expander("Show picked coordinates (read-only)"):
+            st.dataframe([{"Name": p["name"], "Latitude": round(p["lat"], 6),
+                           "Longitude": round(p["lon"], 6)} for p in draft],
+                         hide_index=True, width="stretch")
+
+        c1, c2, _ = st.columns([1, 1, 2])
+        if c1.button("✅ Use these points", type="primary"):
             try:
                 locs = validate_custom_locations(
-                    [{"name": r.get("Name"), "lat": r.get("Latitude"), "lon": r.get("Longitude")}
-                     for r in edited])
+                    [{"name": p["name"], "lat": p["lat"], "lon": p["lon"]} for p in draft])
             except ValueError as err:
                 st.error(f"⚠️ {err}")
-                return
-            try:
-                with st.spinner("Moving each point to the nearest road (OSRM)..."):
-                    for loc in locs:
-                        loc["lat"], loc["lon"] = snap_to_road(loc["lat"], loc["lon"])
-            except RoutingError as err:
-                st.error(f"🚧 **Could not place the points on roads.** {err} "
-                         "Your points were not changed.")
                 return
             st.session_state.custom_locations = locs
             st.session_state.distance_mode = "road"
             reset_results()
             st.toast(f"Using your {len(locs) - 1} customers. Road distances will be rebuilt.")
+            st.rerun()
+        if c2.button("↺ Start again from sample"):
+            st.session_state.draft_points = [dict(p) for p in sample]
+            st.session_state.pick_msg = None
             st.rerun()
 
 
@@ -454,7 +519,7 @@ driver visit every customer exactly once and come back to the start, so that the
 distance is as short as possible?
 
 **Where the locations come from.** `data/locations.csv` holds 1 warehouse and 10 customers.
-You can also type your own points under *Use your own points*.
+You can also pick your own points on a map under *Use your own points*.
 They are synthetic: random points (seed 42) in a fixed area of Sylhet City, moved onto the nearest
 road. They are not real customers or addresses.
 

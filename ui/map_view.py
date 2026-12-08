@@ -260,6 +260,20 @@ def _legend_html(route_color, algorithm_name, straight_line, other_routes=None, 
     </div>"""
 
 
+def add_direction_arrows(line, color, route_map, size=17):
+    """
+    Put small arrowheads (▶) along a route line, pointing the way the truck drives:
+    Warehouse -> stop 1 -> stop 2 -> ... -> Warehouse. They are static (no animation).
+    Uses folium's built-in PolyLineTextPath plugin, so no new dependency.
+    """
+    from folium.plugins import PolyLineTextPath
+    PolyLineTextPath(
+        line, "        ▶        ", repeat=True, offset=size // 3 + 1,
+        attributes={"fill": color, "font-weight": "bold", "font-size": str(size),
+                    "stroke": "#ffffff", "stroke-width": "1"},
+    ).add_to(route_map)
+
+
 def build_road_route_map(locations, route=None, geometry=None, algorithm_name=None,
                          total_km=None, straight_line=False, other_routes=None,
                          connections=None):
@@ -290,22 +304,28 @@ def build_road_route_map(locations, route=None, geometry=None, algorithm_name=No
     for name, (geo, km) in (other_routes or {}).items():
         if name == algorithm_name or not geo:
             continue
-        folium.PolyLine(geo, color=ALGO_COLORS.get(name, "#64748b"), weight=5, opacity=0.75,
-                        dash_array="8 6", tooltip=f"{name}: {km:.2f} km by road").add_to(route_map)
+        other_line = folium.PolyLine(geo, color=ALGO_COLORS.get(name, "#64748b"), weight=5, opacity=0.75,
+                                     dash_array="8 6", tooltip=f"{name}: {km:.2f} km by road")
+        other_line.add_to(route_map)
+        add_direction_arrows(other_line, ALGO_COLORS.get(name, "#64748b"), route_map, size=14)
 
     # Route line
     if route is not None:
         closed = list(route) + [route[0]]
         if straight_line:
-            folium.PolyLine([points[i] for i in closed], color=color, weight=4, opacity=0.9,
-                            dash_array="10 10",
-                            tooltip="Straight-line legs (not actual roads)").add_to(route_map)
+            straight = folium.PolyLine([points[i] for i in closed], color=color, weight=4, opacity=0.9,
+                                       dash_array="10 10",
+                                       tooltip="Straight-line legs (not actual roads)")
+            straight.add_to(route_map)
+            add_direction_arrows(straight, color, route_map)
         elif geometry:
             folium.PolyLine(geometry, color="#ffffff", weight=10, opacity=0.9).add_to(route_map)
-            folium.PolyLine(
+            main_line = folium.PolyLine(
                 geometry, color=color, weight=6, opacity=0.95,
                 tooltip=f"{algorithm_name}: {total_km:.2f} km by road" if total_km else algorithm_name,
-            ).add_to(route_map)
+            )
+            main_line.add_to(route_map)
+            add_direction_arrows(main_line, color, route_map)
 
     # Stop number for each customer (position in the visiting order)
     stop_number = {idx: pos for pos, idx in enumerate(route)} if route is not None else {}
@@ -367,3 +387,38 @@ def build_road_route_map(locations, route=None, geometry=None, algorithm_name=No
                                     other_routes, bool(connections)))
     )
     return route_map
+
+
+def build_pick_map(points, area):
+    """
+    Map for choosing points by clicking. Shows the current warehouse and
+    customer pins; the view can move anywhere inside the Sylhet demo area.
+    """
+    lats = [p["lat"] for p in points]
+    lons = [p["lon"] for p in points]
+    pick_map = folium.Map(location=[sum(lats) / len(lats), sum(lons) / len(lons)], zoom_start=14,
+                          tiles="OpenStreetMap", control_scale=True, max_zoom=18, min_zoom=13,
+                          max_bounds=True, min_lat=area["lat_min"], max_lat=area["lat_max"],
+                          min_lon=area["lon_min"], max_lon=area["lon_max"],
+                          zoom_snap=0.25, zoom_delta=0.5)
+    folium.Rectangle([[area["lat_min"], area["lon_min"]], [area["lat_max"], area["lon_max"]]],
+                     color="#2563eb", weight=2, fill=False, dash_array="6 6",
+                     tooltip="Demo area: points must be inside").add_to(pick_map)
+    for i, p in enumerate(points):
+        if i == 0:
+            html = (f'<div style="background:{WAREHOUSE_COLOR};color:#fff;border:3px solid #fbbf24;'
+                    'border-radius:8px;width:32px;height:32px;line-height:26px;text-align:center;'
+                    'font:800 15px sans-serif;">W</div>')
+            size, anchor = (32, 32), (16, 16)
+        else:
+            html = ('<div style="display:flex;align-items:center;gap:4px;white-space:nowrap;">'
+                    '<div style="background:#7c3aed;color:#fff;border:2px solid #fff;border-radius:50%;'
+                    'width:26px;height:26px;line-height:22px;text-align:center;font:700 12px sans-serif;'
+                    f'box-shadow:0 1px 4px rgba(0,0,0,.45);">{i}</div>'
+                    '<div style="background:rgba(255,255,255,.92);border:1px solid #cbd5e1;border-radius:6px;'
+                    f'padding:1px 6px;font:600 11px sans-serif;color:#0f172a;">{p["name"]}</div></div>')
+            size, anchor = (130, 26), (13, 13)
+        folium.Marker([p["lat"], p["lon"]], tooltip=p["name"],
+                      icon=folium.DivIcon(html=html, icon_size=size, icon_anchor=anchor)).add_to(pick_map)
+    pick_map.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(30, 30))
+    return pick_map

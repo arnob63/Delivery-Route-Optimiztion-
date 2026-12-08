@@ -102,6 +102,7 @@ def test_road_map_builds_with_and_without_route():
     geo = [(l["lat"], l["lon"]) for l in locs]
     html = build_road_route_map(locs, route, geo, "Genetic Algorithm", 12.34).get_root().render()
     assert "Map legend" in html and "12.34 km" in html and "WAREHOUSE" in html
+    assert "setText" in html and "u25b6" in html  # direction arrows
     html2 = build_road_route_map(locs, route, None, "Hill Climbing", 9.0, straight_line=True).get_root().render()
     assert "NOT roads" in html2
 
@@ -134,3 +135,21 @@ def test_validate_custom_locations():
         validate_custom_locations(rows + [dict(rows[1])])
     with pytest.raises(ValueError, match="numbers"):
         validate_custom_locations(rows + [{"name": "X", "lat": "abc", "lon": 91.86}])
+
+
+def test_map_picking_helpers():
+    from core.tsp import add_customer_point, move_warehouse_point, remove_nearest_customer, point_in_area
+    pts = [{"name": "Warehouse", "type": "warehouse", "lat": 24.899, "lon": 91.870},
+           {"name": "Customer 1", "type": "customer", "lat": 24.905, "lon": 91.851},
+           {"name": "Customer 3", "type": "customer", "lat": 24.895, "lon": 91.858}]
+    pts2 = add_customer_point(pts, 24.90, 91.86)
+    assert pts2[-1]["name"] == "Customer 4" and len(pts) == 3
+    pts3, name = remove_nearest_customer(pts2, 24.9051, 91.8511)
+    assert name == "Customer 1" and len(pts3) == 3
+    with pytest.raises(ValueError):
+        remove_nearest_customer(pts3, 24.93, 91.90)
+    with pytest.raises(ValueError):
+        add_customer_point(pts, 24.9, 91.86, max_customers=2)
+    moved = move_warehouse_point(pts, 24.90, 91.88)
+    assert moved[0]["lon"] == 91.88 and moved[1:] == pts[1:]
+    assert point_in_area(24.9, 91.87) and not point_in_area(48.2, 16.3)

@@ -347,3 +347,35 @@ def validate_custom_locations(rows, area=SYLHET_AREA,
 
     return [{"name": c["name"], "type": "warehouse" if i == 0 else "customer",
              "lat": c["lat"], "lon": c["lon"]} for i, c in enumerate(clean)]
+
+
+# ── Picking points by clicking on the map ──────────────────────────────────
+def point_in_area(lat, lon, area=SYLHET_AREA):
+    return area["lat_min"] <= lat <= area["lat_max"] and area["lon_min"] <= lon <= area["lon_max"]
+
+
+def add_customer_point(points, lat, lon, max_customers=MAX_CUSTOMERS):
+    """Return a NEW list with one more customer. points[0] is always the warehouse."""
+    if len(points) - 1 >= max_customers:
+        raise ValueError(f"The maximum is {max_customers} customers. Remove one first.")
+    numbers = [int(p["name"].split()[-1]) for p in points[1:]
+               if p["name"].startswith("Customer ") and p["name"].split()[-1].isdigit()]
+    name = f"Customer {max(numbers, default=0) + 1}"
+    return points + [{"name": name, "type": "customer", "lat": lat, "lon": lon}]
+
+
+def move_warehouse_point(points, lat, lon):
+    """Return a NEW list with the warehouse moved."""
+    return [{"name": "Warehouse", "type": "warehouse", "lat": lat, "lon": lon}] + points[1:]
+
+
+def remove_nearest_customer(points, lat, lon, max_km=0.4):
+    """Remove the customer closest to the click (within max_km). Returns (new list, name)."""
+    best, best_km = None, max_km
+    for i, p in enumerate(points[1:], start=1):
+        km = haversine_distance_km((lat, lon), (p["lat"], p["lon"]))
+        if km <= best_km:
+            best, best_km = i, km
+    if best is None:
+        raise ValueError("No customer pin near that spot. Click on (or right next to) a pin.")
+    return points[:best] + points[best + 1:], points[best]["name"]
